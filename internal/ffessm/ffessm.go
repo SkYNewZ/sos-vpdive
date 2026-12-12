@@ -225,7 +225,7 @@ func (c *Client) forget(token string) {
 	}
 }
 
-// login asks Keycloak for a token with the club account (direct grant).
+// login uses the direct grant: the FFESSM may turn it off, then ErrUnexpected names "unauthorized_client".
 func (c *Client) login(ctx context.Context) (token string, lifetime time.Duration, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.identity+"/protocol/openid-connect/token", strings.NewReader(url.Values{
 		"grant_type": {"password"}, "client_id": {clientID}, "scope": {scope},
