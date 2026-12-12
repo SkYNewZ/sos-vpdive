@@ -8,8 +8,9 @@
 {{else if $d.Refus}}<h1 class="text-2xl font-bold text-primary">Connexion impossible</h1>
 <p class="mt-2">{{$d.Refus}}</p>
 {{else}}<h1 class="text-2xl font-bold text-primary">Autoriser {{$d.Client}} ?</h1>
-<p class="mt-2">{{$d.Client}} ({{$d.Host}}) demande à lire les données du comité avec ton compte.</p>
-<div class="mt-4 flex items-center gap-3">{{template "identity" .Account}}</div>
+<p class="mt-2">{{$d.Client}} demande à lire les données du comité avec ton compte. Après ton accord, la connexion revient à <strong>{{$d.Host}}</strong>.</p>
+{{if $d.Local}}<div role="alert" class="alert alert-warning mt-4">L'accès ira à un programme qui tourne sur ton ordinateur. N'autorise que si tu viens de lancer cette connexion toi-même.</div>
+{{end}}<div class="mt-4 flex items-center gap-3">{{template "identity" .Account}}</div>
 <ul class="mt-4 list-disc space-y-1 pl-5">
 <li>Lecture seule : l'application ne peut rien modifier.</li>
 <li>Elle lit les demandes avec leurs messages et leurs notes internes, les adhérents, leurs paiements et leurs sorties, les adhésions, les licences et l'état des imports.</li>
