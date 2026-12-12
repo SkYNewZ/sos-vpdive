@@ -91,8 +91,12 @@ func callTool(t *testing.T, session *mcp.ClientSession, name string, args map[st
 
 func TestMCPWithoutTokenAnswers401WithResourceMetadata(t *testing.T) {
 	e, tok := mcpEnv(t)
-	challenge := `Bearer resource_metadata="https://` + adminHost + `/.well-known/oauth-protected-resource"`
+	metadata := `resource_metadata="https://` + adminHost + `/.well-known/oauth-protected-resource"`
 	for name, token := range map[string]string{"no token": "", "unknown token": strings.Repeat("a", 43), "the refresh token": tok.RefreshToken, "not a token": "x"} {
+		challenge := `Bearer error="invalid_token", ` + metadata
+		if token == "" {
+			challenge = `Bearer ` + metadata
+		}
 		rec := e.rpc(t, token, "tools/list")
 		assert.Equal(t, http.StatusUnauthorized, rec.Code, name)
 		assert.Equal(t, challenge, rec.Header().Get("WWW-Authenticate"), name)
