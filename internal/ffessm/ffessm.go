@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -49,7 +50,7 @@ var (
 	ErrUnexpected = errors.New("ffessm: unexpected response")
 )
 
-var verificationToken = regexp.MustCompile(`<input[^>]*name="__RequestVerificationToken"[^>]*value="([^"]+)"`)
+var loginForm = regexp.MustCompile(`<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"`)
 
 // Licence is one register entry. The search answers everything needed; the
 // holder's contact details take one more call per entry and nothing reads them.
@@ -82,7 +83,7 @@ func New(cfg *config.FFESSM) *Client {
 	}
 	return &Client{
 		username: cfg.Username, password: cfg.Password,
-		identity: "https://identite.ffessm.fr", api: "https://api.ffessm.fr",
+		identity: "https://keycloak.ffessm.fr/realms/ffessm-production", api: "https://api.ffessm.fr",
 		// A redirect must never hand the bearer token to another host.
 		http: &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
@@ -259,23 +260,26 @@ func (c *Client) login(ctx context.Context) (string, time.Duration, error) {
 
 	verifier, state, nonce := random(), random(), random()
 	challenge := sha256.Sum256([]byte(verifier))
-	authorize := c.identity + "/connect/authorize?" + url.Values{
+	authorize := c.identity + "/protocol/openid-connect/auth?" + url.Values{
 		"client_id": {clientID}, "redirect_uri": {redirectURI}, "response_type": {"code"}, "scope": {scope},
 		"state": {state}, "nonce": {nonce},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}, "code_challenge_method": {"S256"},
 	}.Encode()
-	page, form, err := c.fetch(ctx, browser, http.MethodGet, authorize, nil)
+	page, _, err := c.fetch(ctx, browser, http.MethodGet, authorize, nil)
 	if err != nil {
 		return "", 0, err
 	}
-	m := verificationToken.FindSubmatch(page)
+	m := loginForm.FindSubmatch(page)
 	if m == nil {
 		return "", 0, fmt.Errorf("%w: no login form", ErrUnexpected)
 	}
+	form, err := url.Parse(html.UnescapeString(string(m[1])))
+	if err != nil || form.Host != identity.Host { // the password goes to the identity server only
+		return "", 0, fmt.Errorf("%w: login form posts elsewhere", ErrUnexpected)
+	}
 
 	_, resp, err := c.fetch(ctx, browser, http.MethodPost, form.String(), url.Values{
-		"ReturnUrl": {form.Query().Get("ReturnUrl")}, "Username": {c.username}, "Password": {c.password},
-		"button": {"login"}, "RememberLogin": {"false"}, "__RequestVerificationToken": {string(m[1])},
+		"username": {c.username}, "password": {c.password}, "credentialId": {""},
 	})
 	if err != nil {
 		return "", 0, err
@@ -317,7 +321,7 @@ func (c *Client) fetch(ctx context.Context, browser *http.Client, method, target
 		return nil, nil, fmt.Errorf("ffessm: login: %w", err)
 	}
 	switch {
-	case resp.StatusCode == http.StatusOK:
+	case resp.StatusCode == http.StatusOK, resp.StatusCode == http.StatusUnauthorized: // Keycloak re-renders a refused login with 401
 		return page, resp.Request.URL, nil
 	case resp.StatusCode/100 == 3:
 		if at, err = resp.Location(); err != nil {
@@ -329,7 +333,7 @@ func (c *Client) fetch(ctx context.Context, browser *http.Client, method, target
 }
 
 func (c *Client) exchange(ctx context.Context, code, verifier string) (string, time.Duration, error) {
-	page, _, err := c.fetch(ctx, c.http, http.MethodPost, c.identity+"/connect/token", url.Values{
+	page, _, err := c.fetch(ctx, c.http, http.MethodPost, c.identity+"/protocol/openid-connect/token", url.Values{
 		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {redirectURI},
 		"client_id": {clientID}, "code_verifier": {verifier},
 	})
