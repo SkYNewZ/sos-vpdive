@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -222,4 +223,26 @@ func TestLicenceCacheEmptied(t *testing.T) {
 	rec := e.postAs(t, cookie, "/effacement", url.Values{"csrf": {e.csrf(t, cookie, "/effacement")}, "email": {"hugo@example.org"}, "etape": {stepConfirm}})
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Empty(t, e.srv.licenceMemo.m, "an erasure forgets the answers")
+}
+
+func TestLicenceRegisterFailureLogs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"account refused":  {ffessm.ErrBadCredentials, `"level":"ERROR","msg":"licence register sign-in or answers changed"`},
+		"contract changed": {fmt.Errorf("%w: token endpoint answered 400 %q", ffessm.ErrUnexpected, "unauthorized_client"), `"level":"ERROR","msg":"licence register sign-in or answers changed"`},
+		"unreachable":      {context.DeadlineExceeded, `"level":"WARN","msg":"licence register unreachable"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, f := registerEnv(t, nil)
+			f.err = tc.err
+			_, err := e.srv.licenceRows(context.Background(), "hugo")
+			require.ErrorIs(t, err, tc.err)
+			assert.Contains(t, e.logs.String(), tc.want)
+			if !strings.Contains(tc.want, "ERROR") {
+				assert.NotContains(t, e.logs.String(), `"level":"ERROR"`, "a passing outage does not page")
+			}
+		})
+	}
 }
