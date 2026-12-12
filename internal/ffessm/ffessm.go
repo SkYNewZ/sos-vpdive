@@ -265,7 +265,7 @@ func (c *Client) login(ctx context.Context) (string, time.Duration, error) {
 		"state": {state}, "nonce": {nonce},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}, "code_challenge_method": {"S256"},
 	}.Encode()
-	page, _, err := c.fetch(ctx, browser, http.MethodGet, authorize, nil)
+	page, at, err := c.fetch(ctx, browser, http.MethodGet, authorize, nil)
 	if err != nil {
 		return "", 0, err
 	}
@@ -273,8 +273,8 @@ func (c *Client) login(ctx context.Context) (string, time.Duration, error) {
 	if m == nil {
 		return "", 0, fmt.Errorf("%w: no login form", ErrUnexpected)
 	}
-	form, err := url.Parse(html.UnescapeString(string(m[1])))
-	if err != nil || form.Host != identity.Host { // the password goes to the identity server only
+	form, err := at.Parse(html.UnescapeString(string(m[1])))
+	if err != nil || form.Scheme != identity.Scheme || form.Host != identity.Host { // the password goes to the identity server only
 		return "", 0, fmt.Errorf("%w: login form posts elsewhere", ErrUnexpected)
 	}
 

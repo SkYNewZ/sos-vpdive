@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,7 +18,8 @@ const realm = "/realms/test"
 
 // fakeKeycloak serves the authorize page, the login form and the token
 // endpoint. refuse sets the status of a re-rendered form (0 accepts the
-// account); action overrides the form's target.
+// account); action overrides the form's target, "{host}" standing for the
+// server's address.
 func fakeKeycloak(t *testing.T, refuse int, action string) (*Client, *int) {
 	t.Helper()
 	posts := 0
@@ -26,8 +28,9 @@ func fakeKeycloak(t *testing.T, refuse int, action string) (*Client, *int) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	if action == "" {
-		action = srv.URL + realm + "/login-actions/authenticate?session_code=s&amp;client_id=" + clientID
+		action = "http://{host}" + realm + "/login-actions/authenticate?session_code=s&amp;client_id=" + clientID
 	}
+	action = strings.ReplaceAll(action, "{host}", srv.Listener.Addr().String())
 	form := fmt.Sprintf(`<form id="kc-form-login" onsubmit="return true;" action="%s" method="post"></form>`, action)
 
 	mux.HandleFunc("GET "+realm+"/protocol/openid-connect/auth", func(w http.ResponseWriter, r *http.Request) {
@@ -78,9 +81,23 @@ func TestLoginRefusedCredentials(t *testing.T) {
 	}
 }
 
+func TestLoginFollowsRelativeFormAction(t *testing.T) {
+	c, _ := fakeKeycloak(t, 0, realm+"/login-actions/authenticate?session_code=s")
+	token, _, err := c.login(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "kc-token", token)
+}
+
 func TestLoginRefusesForeignFormAction(t *testing.T) {
-	c, posts := fakeKeycloak(t, 0, "https://elsewhere.example.org"+realm+"/login-actions/authenticate")
-	_, _, err := c.login(context.Background())
-	require.ErrorIs(t, err, ErrUnexpected)
-	assert.Zero(t, *posts, "the password is never sent")
+	for name, action := range map[string]string{
+		"other host":   "http://elsewhere.example.org" + realm + "/login-actions/authenticate?session_code=s",
+		"other scheme": "https://{host}" + realm + "/login-actions/authenticate?session_code=s",
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, posts := fakeKeycloak(t, 0, action)
+			_, _, err := c.login(context.Background())
+			require.ErrorIs(t, err, ErrUnexpected)
+			assert.Zero(t, *posts, "the password is never sent")
+		})
+	}
 }
