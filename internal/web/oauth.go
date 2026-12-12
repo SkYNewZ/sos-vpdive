@@ -126,6 +126,7 @@ func (g *oauthGrants) take(kind grantKind, token string) (oauthRequest, bool) {
 // oauthClient is what a client id document says of its client.
 type oauthClient struct {
 	name      string
+	host      string // of its document: the one proof of who published it
 	redirects []string
 }
 
@@ -182,7 +183,7 @@ func (s *Server) fetchClient(ctx context.Context, clientID string) (_ oauthClien
 	if utf8.RuneCountInString(name) > clientNameMax {
 		name = string([]rune(name)[:clientNameMax])
 	}
-	return oauthClient{name: name, redirects: doc.RedirectURIs}, nil
+	return oauthClient{name: name, host: u.Hostname(), redirects: doc.RedirectURIs}, nil
 }
 
 // redirectAllowed reports whether got is one of the client's redirect URIs,
@@ -217,12 +218,13 @@ func isLoopback(u *url.URL) bool {
 // consentData feeds templates/autorisation.html: the consent screen, the
 // way back to the client once the member answered, or why it stops here.
 type consentData struct {
-	Client  string
-	Host    string // of the redirect URI, which the spec requires the screen to show
-	Local   bool   // the redirect URI is loopback: a program on the member's machine
-	Demande string // nonce of the request, posted back with the answer
-	Retour  string // the client's redirect URI, with the answer
-	Refus   string
+	Client     string
+	Host       string // of the client id document
+	RetourHote string // host of the redirect URI, which the spec requires the screen to show
+	Local      bool   // the redirect URI is loopback: a program on the member's machine
+	Demande    string // nonce of the request, posted back with the answer
+	Retour     string // the client's redirect URI, with the answer
+	Refus      string
 }
 
 // oauthAuthorize shows the consent screen of an authorization request. A
@@ -271,7 +273,7 @@ func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	s.renderConsent(w, r, http.StatusOK, consentData{Client: client.name, Host: target.Hostname(), Local: isLoopback(target), Demande: nonce})
+	s.renderConsent(w, r, http.StatusOK, consentData{Client: client.name, Host: client.host, RetourHote: target.Hostname(), Local: isLoopback(target), Demande: nonce})
 }
 
 // oauthInvalid is the error code of a request the client got wrong, "" for

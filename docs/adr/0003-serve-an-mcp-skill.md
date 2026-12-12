@@ -54,4 +54,5 @@ go-sdk v1.9.0 has no skills helper. It does offer `AddResource`,
     the meaning.
 - **Neutral:**
   - Clients without the extension ignore it.
-  - The server now sets its capabilities itself.
+  - The server now sets its capabilities itself, so it no longer advertises
+    `logging`, which it never used.

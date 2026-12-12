@@ -206,9 +206,10 @@ fetch an internal address: never fetch a document off it or follow a redirect,
 and do not add dynamic registration without an equivalent bound. Authorization
 needs a committee session, PKCE S256 and a redirect URI the document lists,
 character for character (loopback ports aside). A wrong client or redirect URI
-stops on a page, never on a redirect. The consent screen names the redirect URI's
-host, not the document's, and warns when it is loopback: the spec requires
-the first and recommends the second. The consent form answers with a page that
+stops on a page, never on a redirect. The consent screen names the document's host,
+the one proof of who published the client, and the redirect URI's host, and
+warns when the latter is loopback: the spec requires the redirect host and
+recommends the warning. The consent form answers with a page that
 redirects, not a 303: Chrome applies `form-action 'self'` to the redirects that
 follow a form. Codes and pending consents live in memory, for a minute and ten.
 

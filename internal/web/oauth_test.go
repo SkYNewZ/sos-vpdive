@@ -305,14 +305,15 @@ func TestOAuthConsentShowsTheRedirectHost(t *testing.T) {
 
 	rec := e.do(t, http.MethodGet, adminHost, authorizeTarget(base+"/client.json"), nil, withCookie(cookie))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.Contains(t, rec.Body.String(), "<strong>client.example.org</strong>")
+	assert.Contains(t, rec.Body.String(), "Claude (127.0.0.1)", "the client id document's host")
+	assert.Contains(t, rec.Body.String(), "<strong>client.example.org</strong>", "the redirect host")
 	assert.NotContains(t, rec.Body.String(), "alert-warning")
 
 	rec = e.do(t, http.MethodGet, adminHost, authorizeTarget(base+"/hermes.json", func(q url.Values) {
 		q.Set("redirect_uri", "http://127.0.0.1:27890/callback")
 	}), nil, withCookie(cookie))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.Contains(t, rec.Body.String(), "<strong>127.0.0.1</strong>", "the redirect host, not the document's")
+	assert.Contains(t, rec.Body.String(), "<strong>127.0.0.1</strong>", "the redirect host")
 	assert.Contains(t, rec.Body.String(), "alert-warning", "a loopback redirect warns")
 }
 
