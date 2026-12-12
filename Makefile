@@ -1,4 +1,4 @@
-.PHONY: test lint fmt css fixtures diagrams build run account
+.PHONY: test lint fmt css fixtures diagrams build run account verify
 
 # Build version, shown in logs and Sentry events.
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
@@ -11,6 +11,15 @@ lint:
 
 fmt:
 	gofmt -w .
+
+# Same checks as CI (lint and test jobs), then the build.
+verify:
+	./scripts/check-forbidden-files.sh
+	@out=$$(gofmt -l .); test -z "$$out" || { echo "$$out"; echo "gofmt: run make fmt"; exit 1; }
+	go vet ./...
+	$(MAKE) lint
+	go run ./cmd/sos-vpdive validate-kb
+	$(MAKE) test build
 
 css:
 	./scripts/tailwind.sh

@@ -16,6 +16,8 @@ invariants before editing; `README.md` covers setup and deployment.
 - `make build`: compile CSS and the pure-Go binary into `bin/sos-vpdive`.
 - `make run`: load an existing `.env`; serve `sos.localhost:8080` and
   `comite.localhost:8080`. Follow README setup; preserve existing local files.
+- `make verify`: the CI checks (forbidden files, gofmt, vet, lint, validate-kb,
+  tests) then the build; run it before delivery.
 - `make test`: run all Go tests with the race detector.
 - `make lint`: run golangci-lint v2; `make fmt`: apply gofmt.
 - `go run ./cmd/sos-vpdive validate-kb`: validate embedded articles.
