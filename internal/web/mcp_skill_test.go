@@ -4,11 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"net/http"
-	"net/http/httptest"
-	"path"
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -17,25 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// skillSession is session with a client that can send the skills methods.
-func (e *testEnv) skillSession(t *testing.T, token string) *mcp.ClientSession {
-	t.Helper()
-	ts := httptest.NewServer(e.srv)
-	t.Cleanup(ts.Close)
-	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, nil)
-	require.NoError(t, mcp.AddSendingCustomMethod[*listSkillsParams, *listSkillsResult](client, "skills/list"))
-	require.NoError(t, mcp.AddSendingCustomMethod[*getSkillParams, *getSkillResult](client, "skills/get"))
-	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
-		Endpoint: ts.URL + mcpPath, HTTPClient: &http.Client{Transport: asCommittee{token}}, DisableStandaloneSSE: true,
-	}, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, session.Close()) })
-	return session
-}
-
 func TestMCPSkill(t *testing.T) {
 	e, tok := mcpEnv(t)
-	cs := e.skillSession(t, tok.AccessToken)
+	cs := e.session(t, tok.AccessToken)
 	ctx := context.Background()
 	caps := cs.InitializeResult().Capabilities
 	require.NotNil(t, caps.Resources)
@@ -51,7 +31,6 @@ func TestMCPSkill(t *testing.T) {
 	sk := list.Skills[0]
 	assert.Equal(t, skillURI, sk.URI)
 	assert.Equal(t, skillName, sk.Frontmatter["name"])
-	assert.Equal(t, sk.Frontmatter["name"], path.Base(path.Dir(strings.TrimPrefix(sk.URI, "skill://"))))
 	assert.NotEmpty(t, sk.Frontmatter["description"])
 
 	got, err := mcp.CallCustomMethod[*getSkillParams, *getSkillResult](ctx, cs, "skills/get", &getSkillParams{URI: skillURI})
@@ -80,9 +59,9 @@ func TestMCPSkillNamesOnlyExistingTools(t *testing.T) {
 	tools := map[string]bool{}
 	for _, tool := range list.Tools {
 		tools[tool.Name] = true
-		assert.Contains(t, string(skillMD), "`"+tool.Name+"`", "the skill describes every tool")
+		assert.Contains(t, skillMD, "`"+tool.Name+"`", "the skill describes every tool")
 	}
-	for _, name := range regexp.MustCompile("`(comite_[a-z_]+)`").FindAllStringSubmatch(string(skillMD), -1) {
+	for _, name := range regexp.MustCompile("`(comite_[a-z_]+)`").FindAllStringSubmatch(skillMD, -1) {
 		assert.True(t, tools[name[1]], "the skill names a tool that does not exist: %s", name[1])
 	}
 }

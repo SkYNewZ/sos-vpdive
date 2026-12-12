@@ -203,20 +203,15 @@ func redirectAllowed(allowed []string, got string) bool {
 // loopback interface.
 func loopback(raw string) (string, bool) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "http" || u.User != nil || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1") {
+	if err != nil || !isLoopback(u) {
 		return "", false
 	}
 	u.Host = u.Hostname()
 	return u.String(), true
 }
 
-// redirectHost is the host of a redirect URI redirectAllowed accepted.
-func redirectHost(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return ""
-	}
-	return u.Hostname()
+func isLoopback(u *url.URL) bool {
+	return u.Scheme == "http" && u.User == nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
 }
 
 // consentData feeds templates/autorisation.html: the consent screen, the
@@ -271,8 +266,12 @@ func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	_, local := loopback(req.redirectURI)
-	s.renderConsent(w, r, http.StatusOK, consentData{Client: client.name, Host: redirectHost(req.redirectURI), Local: local, Demande: nonce})
+	target, err := url.Parse(req.redirectURI)
+	if err != nil { // redirectAllowed matched it against the client's document
+		s.serverError(w, r, err)
+		return
+	}
+	s.renderConsent(w, r, http.StatusOK, consentData{Client: client.name, Host: target.Hostname(), Local: isLoopback(target), Demande: nonce})
 }
 
 // oauthInvalid is the error code of a request the client got wrong, "" for

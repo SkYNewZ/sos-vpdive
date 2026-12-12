@@ -1,7 +1,6 @@
 package web
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	_ "embed"
@@ -25,7 +24,7 @@ const (
 )
 
 //go:embed SKILL.md
-var skillMD []byte
+var skillMD string
 
 type skillResource struct {
 	URI    string `json:"uri"`
@@ -75,22 +74,22 @@ type getSkillResult struct {
 }
 
 func loadSkill() (skill, error) {
-	rest, ok := bytes.CutPrefix(skillMD, []byte("---\n"))
+	rest, ok := strings.CutPrefix(skillMD, "---\n")
 	if !ok {
 		return skill{}, errors.New("SKILL.md has no frontmatter")
 	}
-	front, _, ok := bytes.Cut(rest, []byte("\n---\n"))
+	front, _, ok := strings.Cut(rest, "\n---\n")
 	if !ok {
 		return skill{}, errors.New("SKILL.md frontmatter is not closed")
 	}
 	var fm map[string]any
-	if err := yaml.Unmarshal(front, &fm); err != nil {
+	if err := yaml.Unmarshal([]byte(front), &fm); err != nil {
 		return skill{}, fmt.Errorf("SKILL.md frontmatter: %w", err)
 	}
 	if d, ok := fm["description"].(string); fm["name"] != skillName || !ok || strings.TrimSpace(d) == "" {
 		return skill{}, fmt.Errorf("SKILL.md frontmatter needs name %q and a description", skillName)
 	}
-	sum := sha256.Sum256(skillMD)
+	sum := sha256.Sum256([]byte(skillMD))
 	return skill{
 		URI: skillURI, Frontmatter: fm,
 		Resources: []skillResource{{URI: skillURI, Digest: "sha256:" + hex.EncodeToString(sum[:]), Size: len(skillMD)}},
@@ -100,7 +99,7 @@ func loadSkill() (skill, error) {
 func addSkill(server *mcp.Server, sk skill) error {
 	server.AddResource(&mcp.Resource{URI: skillURI, Name: skillName, MIMEType: skillMIME, Size: int64(len(skillMD))},
 		func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: skillURI, MIMEType: skillMIME, Text: string(skillMD)}}}, nil
+			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: skillURI, MIMEType: skillMIME, Text: skillMD}}}, nil
 		})
 	if err := mcp.AddReceivingCustomMethod(server, "skills/list",
 		func(context.Context, *mcp.ServerSession, *listSkillsParams) (*listSkillsResult, error) {
