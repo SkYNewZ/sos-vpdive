@@ -28,6 +28,8 @@ les données du club. Les textes sont en français, les heures à Paris.
      les incohérences entre l'inscription et les paiements ;
    - adhésion : `comite_member_membership` (statut du dossier, état de l'adhésion et de
      la licence dans VPDive).
+   - compte : `comite_find_member` dit si la personne figure dans la liste des membres
+     ou seulement dans la campagne d'adhésion, et sous quelle adresse.
 5. La réponse rapporte ce que les outils renvoient, avec la date de l'import d'où vient
    chaque information.
 

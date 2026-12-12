@@ -26,7 +26,7 @@ func TestMCPSkill(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "complete", list.ResultType)
 	assert.Equal(t, "public", list.CacheScope)
-	assert.Positive(t, list.TTLMs)
+	assert.Equal(t, skillTTLMs, list.TTLMs)
 	require.Len(t, list.Skills, 1)
 	sk := list.Skills[0]
 	assert.Equal(t, skillURI, sk.URI)
