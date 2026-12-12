@@ -41,7 +41,7 @@ func fakeKeycloak(t *testing.T, refuse int, action string) (*Client, *int) {
 	})
 	mux.HandleFunc("POST "+realm+"/login-actions/authenticate", func(w http.ResponseWriter, r *http.Request) {
 		posts++
-		assert.Equal(t, "s", r.URL.Query().Get("session_code"), "the form action is unescaped")
+		assert.Equal(t, clientID, r.URL.Query().Get("client_id"), "the form action is unescaped")
 		_, err := r.Cookie("AUTH_SESSION_ID")
 		assert.NoError(t, err, "the session cookie comes back")
 		assert.Equal(t, "01010001", r.PostFormValue("username"))
@@ -82,7 +82,7 @@ func TestLoginRefusedCredentials(t *testing.T) {
 }
 
 func TestLoginFollowsRelativeFormAction(t *testing.T) {
-	c, _ := fakeKeycloak(t, 0, realm+"/login-actions/authenticate?session_code=s")
+	c, _ := fakeKeycloak(t, 0, realm+"/login-actions/authenticate?session_code=s&amp;client_id="+clientID)
 	token, _, err := c.login(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, "kc-token", token)
