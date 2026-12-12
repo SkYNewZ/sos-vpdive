@@ -58,7 +58,7 @@ jobs:
             go.sum
             .github/workflows/ci.yml
       - name: go test
-        run: go test -race ./...
+        run: ./scripts/test-race.sh
 
   # Only what gets published is built: develop as :latest, a tag vX.Y.Z as
   # :X.Y.Z.

@@ -272,7 +272,9 @@ absent ; les builds restent indépendants de Node et l’acceptance UI utilise
 toujours le véritable navigateur et son EventSource.
 
 CI runs the forbidden-files guard, gofmt, vet, golangci-lint v2, `validate-kb` and
-`go test -race ./...`. Image builds run after checks on `develop` and version tags,
+the race tests through `scripts/test-race.sh` (also `make test`): `internal/web`'s
+test binary runs as four processes in parallel, each on a slice of its tests,
+beside the other packages. Image builds run after checks on `develop` and version tags,
 not PRs: Dockerfile changes need a local `docker build .`. Actions use full version
 tags and every step has a name. A develop push publishes the image as `latest`;
 release tags publish versioned images. Do not push, merge or release implicitly.
