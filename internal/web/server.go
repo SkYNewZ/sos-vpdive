@@ -32,6 +32,7 @@ import (
 	"github.com/SkYNewZ/sos-vpdive/internal/secure"
 	"github.com/SkYNewZ/sos-vpdive/internal/suggest"
 	"github.com/SkYNewZ/sos-vpdive/internal/tickets"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Deps are the server's collaborators.
@@ -99,6 +100,7 @@ type Server struct {
 	titleJobs       sync.WaitGroup
 
 	grants    *oauthGrants // OAuth consents and codes of the MCP server
+	mcpServer *mcp.Server  // nil when MCP_ENABLED is off
 	oauthHTTP *http.Client // fetches client id documents
 
 	turnstile *Turnstile
@@ -169,6 +171,11 @@ func New(d Deps) (*Server, error) {
 	s.grants, s.oauthHTTP = newOAuthGrants(d.Now), d.OAuthHTTP
 	if s.oauthHTTP == nil {
 		s.oauthHTTP = newOAuthHTTP()
+	}
+	if d.Config.MCP != nil {
+		if s.mcpServer, err = s.newMCPServer(); err != nil {
+			return nil, fmt.Errorf("mcp server: %w", err)
+		}
 	}
 	s.tickets.OnContentDeleted = s.forgetConversations
 	s.chat = newChatRoom(d.Now)
