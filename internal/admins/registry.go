@@ -53,10 +53,16 @@ type Registry struct {
 	accounts map[string]Account
 }
 
+// avatarStyle validates the embedded style once per process: about a tenth
+// of the web tests' time under -race went to rebuilding it.
+var avatarStyle = sync.OnceValues(func() (*dicebear.Style, error) {
+	return dicebear.NewStyle([]byte(styles.VoxelArt))
+})
+
 // Open loads the accounts of db. avatarDir holds the photos; it is created
 // if needed.
 func Open(ctx context.Context, db *sql.DB, keys *secure.Keys, avatarDir string, logger *slog.Logger, now func() time.Time) (*Registry, error) {
-	style, err := dicebear.NewStyle([]byte(styles.VoxelArt))
+	style, err := avatarStyle()
 	if err != nil {
 		return nil, fmt.Errorf("avatar style: %w", err)
 	}

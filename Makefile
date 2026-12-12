@@ -4,7 +4,7 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
 test:
-	go test -race ./...
+	./scripts/test-race.sh
 
 lint:
 	golangci-lint run ./...
