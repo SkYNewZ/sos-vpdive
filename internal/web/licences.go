@@ -70,6 +70,7 @@ func (s *Server) licenceRows(ctx context.Context, query string) ([]licenceRow, e
 	}
 	found, err := s.licences.Search(ctx, query)
 	if err != nil {
+		s.logRegisterFailure(ctx, err)
 		return nil, err
 	}
 	rows := make([]licenceRow, len(found))
@@ -161,6 +162,18 @@ func (s *Server) licenceOf(ctx context.Context, email, name string) ([]licenceRo
 	return slices.DeleteFunc(slices.Clone(rows), func(r licenceRow) bool { return nameKey(r.Name) != want }), nil
 }
 
+// logRegisterFailure pages, through Sentry, when the club account or the
+// register's sign-in or answers changed: every search fails until fixed.
+func (s *Server) logRegisterFailure(ctx context.Context, err error) {
+	switch {
+	case errors.Is(err, ffessm.ErrQueryTooShort), ctx.Err() != nil:
+	case errors.Is(err, ffessm.ErrBadCredentials), errors.Is(err, ffessm.ErrUnexpected):
+		s.logger.ErrorContext(ctx, "licence register sign-in or answers changed", "error", err)
+	default:
+		s.logger.WarnContext(ctx, "licence register unreachable", "error", err)
+	}
+}
+
 // licenceSummary is the verdict on one person's entries.
 type licenceSummary struct {
 	State  licenceState
@@ -215,7 +228,6 @@ func (s *Server) licencesPage(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, ffessm.ErrQueryTooShort):
 			d.Problem = "Tape au moins 3 caractères."
 		case err != nil:
-			s.logger.WarnContext(r.Context(), "licence search failed", "error", err)
 			d.Problem = "Le registre de la FFESSM ne répond pas, réessaie dans un moment."
 		default:
 			d.Searched = true
@@ -262,7 +274,6 @@ func (s *Server) ticketLicence(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(t.FirstName + " " + t.LastName)
 	rows, err := s.licenceOf(r.Context(), t.Email, name)
 	if err != nil {
-		s.logger.WarnContext(r.Context(), "licence lookup failed", "error", err)
 		s.renderFragment(w, r, "licence_tuile", licenceTile{Problem: true})
 		return
 	}

@@ -6,18 +6,12 @@ package ffessm
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -30,13 +24,11 @@ const (
 	clientID    = "mon_club_dev" // the portal's public OIDC client, as monclub.ffessm.fr uses it
 	scope       = "openid profile api"
 	appOrigin   = "https://monclub.ffessm.fr"
-	redirectURI = appOrigin + "/index.html" // where the login chain stops
 	bodyLimit   = 4 << 20
 	maxResults  = 10
 	minQuery    = 3 // the portal refuses shorter searches
 	tokenMargin = time.Minute
 	timeout     = 20 * time.Second
-	maxRedirect = 10
 	// licenseeType is the search row type that has a licence record.
 	licenseeType = "Licencie"
 )
@@ -49,8 +41,6 @@ var (
 	// ErrUnexpected reports a response the client does not understand.
 	ErrUnexpected = errors.New("ffessm: unexpected response")
 )
-
-var loginForm = regexp.MustCompile(`<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"`)
 
 // Licence is one register entry. The search answers everything needed; the
 // holder's contact details take one more call per entry and nothing reads them.
@@ -235,122 +225,36 @@ func (c *Client) forget(token string) {
 	}
 }
 
-// login runs the portal's authorization code flow with PKCE: authorize,
-// submit the login form, catch the code on the redirect URI, exchange it.
-func (c *Client) login(ctx context.Context) (string, time.Duration, error) {
-	jar, err := cookiejar.New(nil)
+// login asks Keycloak for a token with the club account (direct grant).
+func (c *Client) login(ctx context.Context) (token string, lifetime time.Duration, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.identity+"/protocol/openid-connect/token", strings.NewReader(url.Values{
+		"grant_type": {"password"}, "client_id": {clientID}, "scope": {scope},
+		"username": {c.username}, "password": {c.password},
+	}.Encode()))
 	if err != nil {
-		return "", 0, fmt.Errorf("ffessm: cookie jar: %w", err)
+		return "", 0, fmt.Errorf("ffessm: build login request: %w", err)
 	}
-	identity, err := url.Parse(c.identity)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.http.Do(req)
 	if err != nil {
-		return "", 0, fmt.Errorf("ffessm: identity URL: %w", err)
-	}
-	browser := &http.Client{Timeout: timeout, Jar: jar, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		switch {
-		case strings.HasPrefix(req.URL.String(), redirectURI+"?"):
-			return http.ErrUseLastResponse
-		case req.URL.Host != identity.Host:
-			return fmt.Errorf("%w: redirect to %s", ErrUnexpected, req.URL.Host)
-		case len(via) >= maxRedirect:
-			return fmt.Errorf("%w: too many redirects", ErrUnexpected)
+		if ue, ok := errors.AsType[*url.Error](err); ok { // its message holds the full URL
+			err = ue.Err
 		}
-		return nil
-	}}
-
-	verifier, state, nonce := random(), random(), random()
-	challenge := sha256.Sum256([]byte(verifier))
-	authorize := c.identity + "/protocol/openid-connect/auth?" + url.Values{
-		"client_id": {clientID}, "redirect_uri": {redirectURI}, "response_type": {"code"}, "scope": {scope},
-		"state": {state}, "nonce": {nonce},
-		"code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}, "code_challenge_method": {"S256"},
-	}.Encode()
-	page, at, err := c.fetch(ctx, browser, http.MethodGet, authorize, nil)
-	if err != nil {
-		return "", 0, err
-	}
-	m := loginForm.FindSubmatch(page)
-	if m == nil {
-		return "", 0, fmt.Errorf("%w: no login form", ErrUnexpected)
-	}
-	form, err := at.Parse(html.UnescapeString(string(m[1])))
-	if err != nil || form.Scheme != identity.Scheme || form.Host != identity.Host { // the password goes to the identity server only
-		return "", 0, fmt.Errorf("%w: login form posts elsewhere", ErrUnexpected)
-	}
-
-	_, resp, err := c.fetch(ctx, browser, http.MethodPost, form.String(), url.Values{
-		"username": {c.username}, "password": {c.password}, "credentialId": {""},
-	})
-	if err != nil {
-		return "", 0, err
-	}
-	if !strings.HasPrefix(resp.String(), redirectURI+"?") {
-		if resp.Host == identity.Host && resp.Path == form.Path {
-			return "", 0, ErrBadCredentials // the form came back with an error message
-		}
-		return "", 0, fmt.Errorf("%w: sign-in ended on %s", ErrUnexpected, resp.Path)
-	}
-	code := resp.Query().Get("code")
-	if code == "" || resp.Query().Get("state") != state {
-		return "", 0, fmt.Errorf("%w: callback without code or with another state", ErrUnexpected)
-	}
-	return c.exchange(ctx, code, verifier)
-}
-
-// fetch runs one sign-in step and returns the body and the address it ended
-// at: the final page, or the redirect URI the chain stopped on.
-func (c *Client) fetch(ctx context.Context, browser *http.Client, method, target string, form url.Values) (page []byte, at *url.URL, err error) {
-	var body io.Reader
-	if form != nil {
-		body = strings.NewReader(form.Encode())
-	}
-	req, err := http.NewRequestWithContext(ctx, method, target, body)
-	if err != nil {
-		return nil, nil, fmt.Errorf("ffessm: build login request: %w", err)
-	}
-	if form != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	}
-	resp, err := browser.Do(req)
-	if err != nil {
-		return nil, nil, fmt.Errorf("ffessm: login: %w", err)
+		return "", 0, fmt.Errorf("ffessm: login: %w", err)
 	}
 	defer func() { err = errors.Join(err, resp.Body.Close()) }()
-	page, err = io.ReadAll(io.LimitReader(resp.Body, bodyLimit))
-	if err != nil {
-		return nil, nil, fmt.Errorf("ffessm: login: %w", err)
-	}
-	switch {
-	case resp.StatusCode == http.StatusOK, resp.StatusCode == http.StatusUnauthorized: // Keycloak re-renders a refused login with 401
-		return page, resp.Request.URL, nil
-	case resp.StatusCode/100 == 3:
-		if at, err = resp.Location(); err != nil {
-			return nil, nil, fmt.Errorf("%w: redirect without location", ErrUnexpected)
-		}
-		return page, at, nil
-	}
-	return nil, nil, fmt.Errorf("%w: sign-in step answered %d", ErrUnexpected, resp.StatusCode)
-}
-
-func (c *Client) exchange(ctx context.Context, code, verifier string) (string, time.Duration, error) {
-	page, _, err := c.fetch(ctx, c.http, http.MethodPost, c.identity+"/protocol/openid-connect/token", url.Values{
-		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {redirectURI},
-		"client_id": {clientID}, "code_verifier": {verifier},
-	})
-	if err != nil {
-		return "", 0, err
-	}
-	var token struct {
+	var answer struct {
 		AccessToken string `json:"access_token"`
 		ExpiresIn   int    `json:"expires_in"`
+		Error       string `json:"error"` // error_description is free text: never kept
 	}
-	if err := json.Unmarshal(page, &token); err != nil || token.AccessToken == "" {
-		return "", 0, fmt.Errorf("%w: token response", ErrUnexpected)
+	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, bodyLimit)).Decode(&answer)
+	switch {
+	case resp.StatusCode == http.StatusOK && decodeErr == nil && answer.AccessToken != "":
+		return answer.AccessToken, time.Duration(answer.ExpiresIn) * time.Second, nil
+	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusBadRequest && answer.Error == "invalid_grant":
+		return "", 0, ErrBadCredentials
 	}
-	return token.AccessToken, time.Duration(token.ExpiresIn) * time.Second, nil
-}
-
-// random returns 52 unreserved characters, long enough for a PKCE verifier.
-func random() string {
-	return rand.Text() + rand.Text()
+	return "", 0, fmt.Errorf("%w: token endpoint answered %d %q", ErrUnexpected, resp.StatusCode, answer.Error)
 }
