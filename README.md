@@ -452,7 +452,11 @@ person's row with a homonym flag, as the committee pages do.
 
 - `MCP_CLIENT_HOSTS` lists the hosts an application may publish its OAuth
   client document on, `claude.ai,chatgpt.com` by default. The app fetches these
-  documents over HTTPS, from those hosts only: let it reach them.
+  documents over HTTPS, from those hosts only: let it reach them. To let Hermes
+  Agent connect, add `nousresearch.github.io`.
+- The server also offers a skill, `skill://sos-vpdive-comite/SKILL.md`, which
+  walks an assistant through the committee's workflows. Applications that
+  support MCP skills load it on their own; the others ignore it.
 - Applications call `/mcp`, `/oauth/token` and `/.well-known/oauth-*` from
   their own servers, with no session. The proxy must pass their
   `Authorization` header through. If you restrict the committee site by

@@ -126,7 +126,7 @@ func (g *oauthGrants) take(kind grantKind, token string) (oauthRequest, bool) {
 // oauthClient is what a client id document says of its client.
 type oauthClient struct {
 	name      string
-	host      string // of its document
+	host      string // of its document: the one proof of who published it
 	redirects []string
 }
 
@@ -204,21 +204,27 @@ func redirectAllowed(allowed []string, got string) bool {
 // loopback interface.
 func loopback(raw string) (string, bool) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "http" || u.User != nil || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1") {
+	if err != nil || !isLoopback(u) {
 		return "", false
 	}
 	u.Host = u.Hostname()
 	return u.String(), true
 }
 
+func isLoopback(u *url.URL) bool {
+	return u.Scheme == "http" && u.User == nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
+}
+
 // consentData feeds templates/autorisation.html: the consent screen, the
 // way back to the client once the member answered, or why it stops here.
 type consentData struct {
-	Client  string
-	Host    string // of the client id document
-	Demande string // nonce of the request, posted back with the answer
-	Retour  string // the client's redirect URI, with the answer
-	Refus   string
+	Client     string
+	Host       string // of the client id document
+	RetourHote string // host of the redirect URI, which the spec requires the screen to show
+	Local      bool   // the redirect URI is loopback: a program on the member's machine
+	Demande    string // nonce of the request, posted back with the answer
+	Retour     string // the client's redirect URI, with the answer
+	Refus      string
 }
 
 // oauthAuthorize shows the consent screen of an authorization request. A
@@ -262,7 +268,12 @@ func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	s.renderConsent(w, r, http.StatusOK, consentData{Client: client.name, Host: client.host, Demande: nonce})
+	target, err := url.Parse(req.redirectURI)
+	if err != nil { // redirectAllowed matched it against the client's document
+		s.serverError(w, r, err)
+		return
+	}
+	s.renderConsent(w, r, http.StatusOK, consentData{Client: client.name, Host: client.host, RetourHote: target.Hostname(), Local: isLoopback(target), Demande: nonce})
 }
 
 // oauthInvalid is the error code of a request the client got wrong, "" for

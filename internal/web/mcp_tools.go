@@ -32,9 +32,18 @@ Ce qui n'est pas renvoyé. Les numéros de téléphone et les IBAN sont remplac�
 
 // newMCPServer builds the server and its tools, once: nothing in it depends
 // on the request.
-func (s *Server) newMCPServer() *mcp.Server {
+func (s *Server) newMCPServer() (*mcp.Server, error) {
+	sk, err := loadSkill()
+	if err != nil {
+		return nil, err
+	}
+	caps := &mcp.ServerCapabilities{}
+	caps.AddExtension(skillsExtension, map[string]any{})
 	server := mcp.NewServer(&mcp.Implementation{Name: "sos-vpdive-comite", Title: "Support du club, côté comité", Version: "1"},
-		&mcp.ServerOptions{Instructions: mcpInstructions})
+		&mcp.ServerOptions{Instructions: mcpInstructions, Capabilities: caps})
+	if err := addSkill(server, sk); err != nil {
+		return nil, err
+	}
 
 	addTool(s, server, toolSpec{Name: "comite_find_member", Title: "Chercher un adhérent", Scope: scopeRead,
 		Description: "Cherche une personne dans la liste des membres importée de VPDive, par nom, prénom ou les deux (ordre libre, accents et casse ignorés), ou par adresse mail exacte. Cherche aussi dans la campagne d'adhésion les personnes que la liste des membres ne connaît pas encore, marquées source « campagne » : un nouvel adhérent avant le prochain import des membres. Renvoie au plus 10 candidats ; une correspondance exacte masque les correspondances partielles. Chaque candidat porte une référence « ref » à passer au champ « adherent » des outils comite_member_* : l'adresse mail d'un membre, ou une référence « campagne:… » pour une personne sans adresse. « homonyme » signale un nom porté par plusieurs personnes, dont les paiements, les sorties et l'adhésion ne sont pas lisibles.",
@@ -86,7 +95,7 @@ func (s *Server) newMCPServer() *mcp.Server {
 			Description: "Cherche des licenciés dans le registre de la fédération (FFESSM), interrogé en direct, par nom et prénom (dans un ordre ou l'autre), numéro de licence ou adresse mail complète : 3 caractères au moins, 10 résultats au plus. Le registre couvre tous les clubs et compte beaucoup d'homonymes : le club de chaque résultat aide à les distinguer. Renvoie le numéro, le nom, le club, le dernier jour de validité et si la licence est valide aujourd'hui ; ni date de naissance ni coordonnées. 30 recherches par heure au plus par connexion, avec comite_member_licence.",
 		}, mcpCall.searchLicences)
 	}
-	return server
+	return server, nil
 }
 
 // --- members

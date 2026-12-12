@@ -62,6 +62,8 @@ func (e *testEnv) session(t *testing.T, token string) *mcp.ClientSession {
 	ts := httptest.NewServer(e.srv)
 	t.Cleanup(ts.Close)
 	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, nil)
+	require.NoError(t, mcp.AddSendingCustomMethod[*listSkillsParams, *listSkillsResult](client, "skills/list"))
+	require.NoError(t, mcp.AddSendingCustomMethod[*getSkillParams, *getSkillResult](client, "skills/get"))
 	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
 		Endpoint: ts.URL + mcpPath, HTTPClient: &http.Client{Transport: asCommittee{token}}, DisableStandaloneSSE: true,
 	}, nil)

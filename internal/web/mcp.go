@@ -44,8 +44,7 @@ const lastUsedKey = "last_used"
 // mcpHandler serves the MCP endpoint: a foreign Origin is refused, then the
 // bearer token names the connection, whose calls are counted.
 func (s *Server) mcpHandler() http.HandlerFunc {
-	server := s.newMCPServer()
-	streamable := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
+	streamable := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s.mcpServer }, &mcp.StreamableHTTPOptions{
 		Stateless:    true,
 		JSONResponse: true, // statusRecorder cannot flush a stream
 		// The app listens on loopback behind its proxy under the site's own

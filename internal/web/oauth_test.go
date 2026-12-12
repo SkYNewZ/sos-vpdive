@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -45,6 +46,14 @@ func newMCPEnv(t *testing.T, opts ...func(*Deps)) (*testEnv, string) {
 		case "/client.json":
 		case "/loopback.json":
 			doc["redirect_uris"] = []string{"http://127.0.0.1/callback"}
+		case "/hermes.json": // the shape of Hermes Agent's real document
+			doc["client_name"], doc["application_type"], doc["token_endpoint_auth_method"] = "Hermes Agent", "native", "none"
+			doc["grant_types"], doc["response_types"] = []string{"authorization_code", "refresh_token"}, []string{"code"}
+			var uris []string
+			for port := 27890; port <= 27894; port++ {
+				uris = append(uris, fmt.Sprintf("http://127.0.0.1:%d/callback", port), fmt.Sprintf("http://localhost:%d/callback", port))
+			}
+			doc["redirect_uris"] = uris
 		case "/other.json":
 			doc["client_id"] = base + "/client.json"
 		case "/big.json":
@@ -290,6 +299,41 @@ func TestOAuthLoopbackRedirectIgnoresPort(t *testing.T) {
 	assert.Equal(t, "127.0.0.1:53211", back.Host)
 }
 
+func TestOAuthConsentShowsTheRedirectHost(t *testing.T) {
+	e, base := newMCPEnv(t)
+	cookie := e.login(t)
+
+	rec := e.do(t, http.MethodGet, adminHost, authorizeTarget(base+"/client.json"), nil, withCookie(cookie))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "Claude (127.0.0.1)", "the client id document's host")
+	assert.Contains(t, rec.Body.String(), "<strong>client.example.org</strong>", "the redirect host")
+	assert.NotContains(t, rec.Body.String(), "alert-warning")
+
+	rec = e.do(t, http.MethodGet, adminHost, authorizeTarget(base+"/hermes.json", func(q url.Values) {
+		q.Set("redirect_uri", "http://127.0.0.1:27890/callback")
+	}), nil, withCookie(cookie))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "<strong>127.0.0.1</strong>", "the redirect host")
+	assert.Contains(t, rec.Body.String(), "alert-warning", "a loopback redirect warns")
+}
+
+func TestOAuthHermesAgentConnects(t *testing.T) {
+	e, base := newMCPEnv(t, withRegister(&fakeRegister{}))
+	cookie := e.login(t)
+	clientID, redirect := base+"/hermes.json", "http://127.0.0.1:27890/callback"
+
+	back := e.consent(t, cookie, authorizeTarget(clientID, func(q url.Values) { q.Set("redirect_uri", redirect) }))
+	assert.Equal(t, "127.0.0.1:27890", back.Host)
+	form := codeForm(clientID, back.Query().Get("code"))
+	form.Set("redirect_uri", redirect)
+	rec, tok := e.token(t, form)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	list, err := e.session(t, tok.AccessToken).ListTools(context.Background(), nil)
+	require.NoError(t, err)
+	assert.NotEmpty(t, list.Tools)
+}
+
 func TestOAuthRequiresPKCEAndResource(t *testing.T) {
 	e, base := newMCPEnv(t)
 	cookie := e.login(t)
@@ -368,7 +412,7 @@ func TestOAuthDecisionKeepsTheFormPolicy(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.True(t, strings.HasSuffix(rec.Header().Get("Content-Security-Policy"), "form-action 'self'"), "the policy is the site's, unchanged")
 	assert.Contains(t, rec.Body.String(), "Autoriser Claude")
-	assert.Contains(t, rec.Body.String(), "127.0.0.1")
+	assert.Contains(t, rec.Body.String(), "client.example.org", "the redirect host")
 	nonce, csrf := demandePattern.FindStringSubmatch(rec.Body.String())[1], csrfPattern.FindStringSubmatch(rec.Body.String())[1]
 
 	rec = e.postAs(t, cookie, oauthAuthorizePath, url.Values{"csrf": {csrf}, "demande": {nonce}, "action": {"refuser"}})
