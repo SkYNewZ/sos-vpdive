@@ -206,7 +206,9 @@ fetch an internal address: never fetch a document off it or follow a redirect,
 and do not add dynamic registration without an equivalent bound. Authorization
 needs a committee session, PKCE S256 and a redirect URI the document lists,
 character for character (loopback ports aside). A wrong client or redirect URI
-stops on a page, never on a redirect. The consent form answers with a page that
+stops on a page, never on a redirect. The consent screen names the redirect URI's
+host, not the document's, and warns when it is loopback: the spec requires
+the first and recommends the second. The consent form answers with a page that
 redirects, not a 303: Chrome applies `form-action 'self'` to the redirects that
 follow a form. Codes and pending consents live in memory, for a minute and ten.
 
@@ -218,6 +220,7 @@ and without dynamic registration:
 | Claude | `https://claude.ai/oauth/mcp-oauth-client-metadata` | `https://claude.ai/api/mcp/auth_callback` | `Claude-User` | `python-httpx` |
 | Claude Code | `https://claude.ai/oauth/claude-code-client-metadata` | a loopback port | its own | its own |
 | ChatGPT | `https://chatgpt.com/oauth/client.json` | `https://chatgpt.com/connector_platform_oauth_redirect` | `openai-mcp` | `openai-connectors-oauth` |
+| Hermes Agent | `https://nousresearch.github.io/hermes-agent/docs/oauth/client-metadata.json` (host added to `MCP_CLIENT_HOSTS` in December 2026) | loopback, ports 27890 to 27894 | not observed | not observed |
 
 `Claude-User` is why `refuseAIRobots` lets the MCP paths through. Both clients
 refresh on a 401 without asking the member, and offer to reconnect once the
@@ -245,6 +248,14 @@ tools. The club-wide lists mirror `/adhesions`, `/anomalies` and an outing's
 page, which show a homonym's row with its flag. Tools reuse the
 assistant's bodies (`toolbox`). A person is named by a stateless handle, their
 address or `campagne:` and their name hash, looked up again at each call.
+
+The server also serves one skill, `skill://sos-vpdive-comite/SKILL.md`, through
+the beta Skills over MCP extension (`io.modelcontextprotocol/skills`, ADR 0003):
+`internal/web/SKILL.md`, embedded, with `skills/list` and `skills/get`. It
+describes the committee's workflows with the existing tools and nothing else;
+`TestMCPSkillNamesOnlyExistingTools` fails when a tool is added, renamed or
+missing from it. The rule below on descriptions binds the tools; the skill is
+the one place that lays out workflows. It holds no fiche or KB text.
 
 Tools are read-only (`scopeRead`). A write tool needs its own scope, a consent
 screen that says so, `readOnlyHint` false and an owner decision. Tool and field
