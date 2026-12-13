@@ -523,6 +523,21 @@ and `APP_ENV` is not `development`. Every error-level log line becomes an
 issue, while expected refusals such as invalid input or rate limits do not.
 Request data and the user are removed before an event leaves.
 
+Langfuse records the LLM calls when `LANGFUSE_ENABLED=true` and both
+`LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are set. Use an Application key
+of the project. The public key is the project id Langfuse shows, without a
+`pk-lf-` prefix. `LANGFUSE_BASE_URL` defaults to the EU cloud,
+`https://cloud.langfuse.com`. Each committee question becomes a trace named
+`assistant` that holds its model calls and tool reads. Each request filed
+becomes a trace named `ticket-suggest` that holds the fiche selection and the
+summary. Traces contain the prompts, tool results and answers with every email
+address, phone number, IBAN and RIB masked. Names, amounts and outings stay
+readable. Sentry and any other OTLP collector get the same spans without this
+content. The environment comes from `SENTRY_ENVIRONMENT`, so local test traces
+can be filtered out from production. A missing key or a non-https URL turns
+Langfuse off with a warning. To stop it, set `LANGFUSE_ENABLED=false` and
+redeploy.
+
 ## Before going live
 
 On a real Android phone and a real iPhone:

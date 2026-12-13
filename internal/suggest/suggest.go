@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/SkYNewZ/sos-vpdive/internal/assistant"
 	"github.com/SkYNewZ/sos-vpdive/internal/config"
 	"github.com/SkYNewZ/sos-vpdive/internal/telemetry"
 )
@@ -77,6 +78,7 @@ type Client struct {
 	decisions openai.DecisionService
 	timeout   time.Duration
 	model     string
+	prices    config.Prices
 }
 
 // New returns nil when article selection is disabled.
@@ -96,16 +98,18 @@ func New(cfg *config.LLM) *Client {
 				}
 				return resp, err
 			}),
-		), timeout: cfg.Timeout, model: cfg.Model,
+		), timeout: cfg.Timeout, model: cfg.Model, prices: cfg.Prices,
 	}
 }
 
 // Choose makes one bounded call. An explicit fallback or refusal yields no
 // article; malformed provider output cannot select an unknown article.
 func (c *Client) Choose(ctx context.Context, req Request, fiches []Fiche, categories []Category) (res Result, err error) {
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "llm.decisions", trace.WithSpanKind(trace.SpanKindClient))
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "llm.decisions", trace.WithSpanKind(trace.SpanKindClient),
+		telemetry.LLM(ctx, telemetry.ObservationGeneration))
 	defer span.End()
 	defer func() {
+		traceResult(span, c.model, c.prices, res)
 		code := string(outcomeOK)
 		if err != nil {
 			code = Code(err)
@@ -146,6 +150,10 @@ func (c *Client) Choose(ctx context.Context, req Request, fiches []Fiche, catego
 			Name: openai.String("categorie"), Instructions: openai.DecisionNewParamsQuestionChoiceInstructionsUnion{OfString: openai.String(categoryInstructions)}, Choices: choices,
 		}})
 	}
+	telemetry.SetLLMInput(span, assistant.MaskedJSON(struct {
+		Demande   json.RawMessage                         `json:"demande"`
+		Questions []openai.DecisionNewParamsQuestionUnion `json:"questions"`
+	}{data, questions}))
 	var httpResponse *http.Response
 	out, err := c.decisions.New(ctx, openai.DecisionNewParams{
 		Model: c.model, Input: openai.DecisionNewParamsInputUnion{OfString: openai.String(string(data))},
@@ -167,6 +175,7 @@ func (c *Client) Choose(ctx context.Context, req Request, fiches []Fiche, catego
 		return res, fmt.Errorf("%w: missing Decisions response", ErrInvalid)
 	}
 	res.InputTokens, res.OutputTokens = int(out.Usage.InputTokens), int(out.Usage.OutputTokens)
+	telemetry.SetLLMOutput(span, assistant.MaskedJSON(out.Answers))
 	for _, a := range out.Answers {
 		if !slices.ContainsFunc(questions, func(q openai.DecisionNewParamsQuestionUnion) bool { return q.OfChoice.Name.Value == a.Name }) {
 			err = ErrInvalid
@@ -194,6 +203,17 @@ func (c *Client) Choose(ctx context.Context, req Request, fiches []Fiche, catego
 		}
 	}
 	return res, err
+}
+
+// traceResult records a call's model, tokens and cost, and a summary's text,
+// masked, for Langfuse.
+func traceResult(span trace.Span, model string, prices config.Prices, res Result) {
+	u := assistant.Usage{Input: res.InputTokens, Output: res.OutputTokens}
+	telemetry.SetLLMUsage(span, model, telemetry.Usage{Input: u.Input, Output: u.Output}, u.CostMicro(prices))
+	if res.Summary != "" {
+		summary, _ := assistant.Mask(res.Summary, nil)
+		telemetry.SetLLMOutput(span, summary)
+	}
 }
 
 func decisionChoiceParam(id, description string) openai.DecisionNewParamsQuestionChoiceChoice {

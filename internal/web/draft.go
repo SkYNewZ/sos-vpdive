@@ -8,10 +8,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SkYNewZ/sos-vpdive/internal/assistant"
 	"github.com/SkYNewZ/sos-vpdive/internal/config"
 	"github.com/SkYNewZ/sos-vpdive/internal/kb"
 	"github.com/SkYNewZ/sos-vpdive/internal/secure"
 	"github.com/SkYNewZ/sos-vpdive/internal/suggest"
+	"github.com/SkYNewZ/sos-vpdive/internal/telemetry"
 	"github.com/SkYNewZ/sos-vpdive/internal/tickets"
 )
 
@@ -34,6 +36,10 @@ func (s *Server) chooser(sub tickets.Submission) tickets.Chooser {
 	}
 	return func(ctx context.Context) (tickets.Suggestion, bool) {
 		req := s.suggestRequest(sub)
+		ctx, llm := telemetry.LLMRoot(ctx, telemetry.TraceTicketSuggest, "", telemetry.ObservationChain)
+		ctx, span := s.tracer.Start(ctx, "ticket.suggest", llm)
+		defer span.End()
+		telemetry.SetLLMInput(span, assistant.MaskedJSON(req))
 		var selection, summary suggest.Result
 		var selected, summarized bool
 		var calls sync.WaitGroup

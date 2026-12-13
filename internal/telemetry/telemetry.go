@@ -33,10 +33,13 @@ const defaultServiceName = "support-vpdive-cpp"
 // feeds Sentry too (WithSentry). config.Load has already turned an invalid
 // DSN into a warning and an empty one.
 //
+// With l.Endpoint set, the LLM spans also go to Langfuse with their masked
+// content; every other exporter gets them without any langfuse.* attribute.
+//
 // No global propagator is installed: trace context is never sent to third
 // parties, and incoming context is read explicitly from trusted proxies only.
 // Sampler and service name follow the standard OTEL_* variables.
-func Setup(ctx context.Context, logger *slog.Logger, s SentryOptions) (*slog.Logger, func(context.Context) error, error) {
+func Setup(ctx context.Context, logger *slog.Logger, s SentryOptions, l LangfuseOptions) (*slog.Logger, func(context.Context) error, error) {
 	res, err := resource.New(ctx,
 		resource.WithAttributes(attribute.String("service.name", defaultServiceName)),
 		resource.WithFromEnv(),
@@ -52,6 +55,13 @@ func Setup(ctx context.Context, logger *slog.Logger, s SentryOptions) (*slog.Log
 			return nil, nil, fmt.Errorf("otlp exporter: %w", err)
 		}
 		// Batching keeps export off the request path; a slow collector drops spans.
+		opts = append(opts, sdktrace.WithBatcher(withoutLangfuse{exporter}))
+	}
+	if l.Endpoint != "" {
+		exporter, err := newLangfuseExporter(ctx, l)
+		if err != nil {
+			return nil, nil, fmt.Errorf("langfuse exporter: %w", err)
+		}
 		opts = append(opts, sdktrace.WithBatcher(exporter))
 	}
 	local := logger // export failures are not sent to Sentry, which may be the one failing
@@ -64,7 +74,7 @@ func Setup(ctx context.Context, logger *slog.Logger, s SentryOptions) (*slog.Log
 		if err != nil {
 			return nil, nil, fmt.Errorf("sentry exporter: %w", err)
 		}
-		opts = append(opts, sdktrace.WithBatcher(exporter))
+		opts = append(opts, sdktrace.WithBatcher(withoutLangfuse{exporter}))
 		logger = WithSentry(ctx, logger, client)
 	}
 	tp := sdktrace.NewTracerProvider(opts...)

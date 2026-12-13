@@ -215,9 +215,10 @@ type Config struct {
 	PushAllowedHosts   []string      // push services a subscription may point at
 	SentryDSN          string        // "" turns Sentry off; always "" in development
 	SentryEnvironment  string
-	Umami              *Umami  // nil turns Umami off
-	WebMCPOriginTrial  string  // Chrome origin-trial token for the WebMCP form tool; "" sends none
-	Warnings           []error // optional tools turned off by an invalid value
+	Langfuse           *Langfuse // nil unless LANGFUSE_ENABLED with both keys: no LLM traces
+	Umami              *Umami    // nil turns Umami off
+	WebMCPOriginTrial  string    // Chrome origin-trial token for the WebMCP form tool; "" sends none
+	Warnings           []error   // optional tools turned off by an invalid value
 }
 
 // TurnstileEnabled reports whether the anti-bot check is configured.
@@ -280,6 +281,7 @@ func Load(getenv func(string) string) (*Config, error) {
 	c.PushAllowedHosts = p.hosts("PUSH_ALLOWED_HOSTS", defaultPushHosts)
 	c.SentryEnvironment = p.optional("SENTRY_ENVIRONMENT", string(c.Env))
 	c.Umami = p.umami(c)
+	c.Langfuse = p.langfuse()
 	c.ImportToken = p.importToken()
 	c.Owner = p.owner(c.Env)
 	if c.Env == EnvProduction {
@@ -811,6 +813,38 @@ func (p *parser) umami(c *Config) *Umami {
 		return nil
 	}
 	return m
+}
+
+// Langfuse receives the LLM spans over OTLP (design 2026-12-13).
+type Langfuse struct {
+	BaseURL   *url.URL
+	PublicKey string // sent as the project id: Langfuse shows it without a pk-lf- prefix
+	SecretKey string
+}
+
+// TracesURL is Langfuse's OTLP/HTTP traces endpoint.
+func (l *Langfuse) TracesURL() string {
+	return l.BaseURL.JoinPath("api", "public", "otel", "v1", "traces").String()
+}
+
+// langfuse reads the optional Langfuse project. Like Sentry, a missing key
+// or an unusable URL turns it off with a warning: a telemetry typo never
+// stops the desk.
+func (p *parser) langfuse() *Langfuse {
+	if !p.flag("LANGFUSE_ENABLED", false) {
+		return nil
+	}
+	u, ok := absolute(p.optional("LANGFUSE_BASE_URL", "https://cloud.langfuse.com"))
+	if !ok || u.Scheme != schemeHTTPS {
+		p.warn("LANGFUSE_BASE_URL", errors.New("must be an absolute https URL: Langfuse is off"))
+		return nil
+	}
+	l := &Langfuse{BaseURL: u, PublicKey: p.value("LANGFUSE_PUBLIC_KEY"), SecretKey: p.value("LANGFUSE_SECRET_KEY")}
+	if l.PublicKey == "" || l.SecretKey == "" {
+		p.warn("LANGFUSE_ENABLED", errors.New("needs LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY: Langfuse is off"))
+		return nil
+	}
+	return l
 }
 
 // sentryDSN reads the optional Sentry DSN. An invalid one turns Sentry off

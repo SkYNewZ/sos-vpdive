@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/SkYNewZ/sos-vpdive/internal/assistant"
 	"github.com/SkYNewZ/sos-vpdive/internal/config"
 	"github.com/SkYNewZ/sos-vpdive/internal/telemetry"
 )
@@ -33,6 +34,7 @@ type SummaryClient struct {
 	endpoint string
 	key      string
 	model    string
+	prices   config.Prices
 	timeout  time.Duration
 	http     *http.Client
 }
@@ -44,7 +46,7 @@ func NewSummary(cfg *config.LLM) *SummaryClient {
 	}
 	return &SummaryClient{
 		endpoint: cfg.BaseURL.JoinPath("v1", "messages").String(),
-		key:      cfg.APIKey, model: cfg.Model, timeout: cfg.Timeout,
+		key:      cfg.APIKey, model: cfg.Model, prices: cfg.Prices, timeout: cfg.Timeout,
 		// A redirect must never hand the key or request to another host.
 		http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
@@ -68,9 +70,15 @@ func (c *SummaryClient) Title(ctx context.Context, question string) (Result, err
 }
 
 func (c *SummaryClient) generate(ctx context.Context, system string, payload any, limit int) (res Result, err error) {
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "summary.messages", trace.WithSpanKind(trace.SpanKindClient))
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "summary.messages", trace.WithSpanKind(trace.SpanKindClient),
+		telemetry.LLM(ctx, telemetry.ObservationGeneration))
 	defer span.End()
+	telemetry.SetLLMInput(span, assistant.MaskedJSON(struct {
+		System  string `json:"system"`
+		Payload any    `json:"payload"`
+	}{system, payload}))
 	defer func() {
+		traceResult(span, c.model, c.prices, res)
 		code := string(outcomeOK)
 		if err != nil {
 			code = Code(err)

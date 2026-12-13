@@ -174,7 +174,7 @@ func TestSetupSendsSpansErrorsAndLogsToSentry(t *testing.T) {
 
 	var logs bytes.Buffer
 	logger, shutdown, err := Setup(context.Background(), NewLogger(&logs, slog.LevelInfo),
-		SentryOptions{DSN: dsn, Environment: "test", Release: "dev"})
+		SentryOptions{DSN: dsn, Environment: "test", Release: "dev"}, LangfuseOptions{})
 	require.NoError(t, err)
 	ctx, span := otel.Tracer("test").Start(context.Background(), "GET /")
 	logger.ErrorContext(ctx, "internal error", "error", errors.New("boom"))
@@ -198,7 +198,7 @@ func TestSentrySpansKeepTheDSNScheme(t *testing.T) {
 	dsn := "https://public@" + strings.TrimPrefix(srv.URL, "http://") + "/42"
 
 	var logs bytes.Buffer
-	_, shutdown, err := Setup(context.Background(), NewLogger(&logs, slog.LevelInfo), SentryOptions{DSN: dsn})
+	_, shutdown, err := Setup(context.Background(), NewLogger(&logs, slog.LevelInfo), SentryOptions{DSN: dsn}, LangfuseOptions{})
 	require.NoError(t, err)
 	_, span := otel.Tracer("test").Start(context.Background(), "GET /")
 	span.End()
