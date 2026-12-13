@@ -338,3 +338,10 @@ disabled in development; invalid Sentry/Umami settings warn and disable the serv
 Error-level logs become Sentry events; expected refusals belong at Warn or below.
 Preserve the explicit Sentry exporter endpoint instead of inheriting unrelated
 `OTEL_EXPORTER_OTLP_*` settings; custom test transports need a flush.
+LLM content (prompts, tool results, answers) goes on spans only as
+`langfuse.*` attributes, set through `telemetry.SetLLMInput/SetLLMOutput` after
+`assistant.Mask`/`MaskedJSON`. `withoutLangfuse` strips those attributes from
+the generic and Sentry exporters; the Langfuse exporter keeps only spans
+marked with `telemetry.LLM`/`LLMRoot` and detaches each root from its HTTP
+parent. A new LLM call needs both, and a leak test like `TestLangfuse*`.
+`OTEL_TRACES_SAMPLER` samples Langfuse too.

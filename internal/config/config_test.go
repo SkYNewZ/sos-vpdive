@@ -696,3 +696,44 @@ func TestLoadAssistantInvalidValuesWarn(t *testing.T) {
 	assert.Nil(t, c.Assistant)
 	assert.Len(t, c.Warnings, 1)
 }
+
+func TestLoadLangfuse(t *testing.T) {
+	m := validEnv()
+	m["LANGFUSE_PUBLIC_KEY"], m["LANGFUSE_SECRET_KEY"] = "c0ffee", "sk-lf-test"
+	c, err := Load(getenv(m))
+	require.NoError(t, err)
+	assert.Nil(t, c.Langfuse, "off unless LANGFUSE_ENABLED")
+
+	m["LANGFUSE_ENABLED"] = "true"
+	c, err = Load(getenv(m))
+	require.NoError(t, err)
+	require.NotNil(t, c.Langfuse)
+	assert.Equal(t, "https://cloud.langfuse.com/api/public/otel/v1/traces", c.Langfuse.TracesURL())
+	assert.Equal(t, "c0ffee", c.Langfuse.PublicKey)
+	assert.Equal(t, "sk-lf-test", c.Langfuse.SecretKey)
+	assert.Empty(t, c.Warnings)
+
+	m["LANGFUSE_BASE_URL"] = "https://langfuse.example.org/"
+	c, err = Load(getenv(m))
+	require.NoError(t, err)
+	assert.Equal(t, "https://langfuse.example.org/api/public/otel/v1/traces", c.Langfuse.TracesURL())
+}
+
+func TestLoadLangfuseInvalidValuesWarn(t *testing.T) {
+	for name, value := range map[string]string{
+		"LANGFUSE_PUBLIC_KEY": "",
+		"LANGFUSE_SECRET_KEY": " ",
+		"LANGFUSE_BASE_URL":   "http://cloud.langfuse.com",
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := validEnv()
+			m["LANGFUSE_ENABLED"], m["LANGFUSE_PUBLIC_KEY"], m["LANGFUSE_SECRET_KEY"] = "true", "c0ffee", "sk-lf-test"
+			m[name] = value
+			c, err := Load(getenv(m))
+			require.NoError(t, err, "telemetry never stops the start")
+			assert.Nil(t, c.Langfuse)
+			require.Len(t, c.Warnings, 1)
+			assert.NotContains(t, c.Warnings[0].Error(), "sk-lf-test")
+		})
+	}
+}

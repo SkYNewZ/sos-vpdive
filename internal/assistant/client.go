@@ -152,6 +152,7 @@ type Client struct {
 
 	effort    config.Effort
 	maxTokens int
+	prices    config.Prices
 	endpoint  string
 	key       string
 	http      *http.Client // plain: no trace header leaves, no redirect followed
@@ -160,7 +161,7 @@ type Client struct {
 // NewClient returns a client of a's provider, model and limits.
 func NewClient(a *config.Assistant) *Client {
 	return &Client{
-		Model: a.Model, Thinking: a.Thinking, effort: a.Effort, maxTokens: a.MaxTokens,
+		Model: a.Model, Thinking: a.Thinking, effort: a.Effort, maxTokens: a.MaxTokens, prices: a.Prices,
 		endpoint: a.BaseURL.JoinPath("v1", "messages").String(), key: a.APIKey,
 		// The Messages API never redirects: following one would hand the key to another host.
 		http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
@@ -242,9 +243,11 @@ func (c *Client) request(k call) request {
 // stream sends one call and reads its event stream, calling back on each
 // text delta and when thinking starts.
 func (c *Client) stream(ctx context.Context, k call) (rep reply, err error) {
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "llm.messages", trace.WithSpanKind(trace.SpanKindClient))
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "llm.messages", trace.WithSpanKind(trace.SpanKindClient),
+		telemetry.LLM(ctx, telemetry.ObservationGeneration))
 	defer span.End()
 	defer func() {
+		c.traceCall(span, k, rep)
 		code := "ok"
 		if err != nil {
 			code = Code(err)

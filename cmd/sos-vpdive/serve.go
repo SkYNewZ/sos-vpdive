@@ -211,7 +211,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) (e
 	}
 	logger, shutdownTraces, err := telemetry.Setup(ctx, logger, telemetry.SentryOptions{
 		DSN: cfg.SentryDSN, Environment: cfg.SentryEnvironment, Release: version,
-	})
+	}, langfuseOptions(cfg))
 	if err != nil {
 		return err
 	}
@@ -301,5 +301,15 @@ func (a *app) purge(ctx context.Context) {
 			telemetry.Fail(span, step.code)
 			a.logger.ErrorContext(ctx, "purge", "step", step.code, "error", err)
 		}
+	}
+}
+
+func langfuseOptions(cfg *config.Config) telemetry.LangfuseOptions {
+	if cfg.Langfuse == nil {
+		return telemetry.LangfuseOptions{}
+	}
+	return telemetry.LangfuseOptions{
+		Endpoint: cfg.Langfuse.TracesURL(), PublicKey: cfg.Langfuse.PublicKey, SecretKey: cfg.Langfuse.SecretKey,
+		Environment: cfg.SentryEnvironment,
 	}
 }

@@ -128,7 +128,9 @@ type toolProblem struct {
 // included, is answered in the JSON: only a failure of ours is an error.
 func (t *toolbox) run(ctx context.Context, name string, input json.RawMessage) (string, string, error) {
 	ctx, span := t.s.tracer.Start(ctx, "assistant.tool",
-		trace.WithAttributes(attribute.String("assistant.tool.name", assistant.KnownTool(toolDefs, name))))
+		trace.WithAttributes(attribute.String("assistant.tool.name", assistant.KnownTool(toolDefs, name))),
+		telemetry.LLM(ctx, telemetry.ObservationTool))
+	telemetry.SetLLMInput(span, assistant.MaskedJSON(input))
 	outcome := "ok" // or "refused" for a call the model got wrong, else the error code
 	defer func() {
 		span.SetAttributes(attribute.String("assistant.tool.outcome", outcome))
@@ -186,6 +188,7 @@ func (t *toolbox) run(ctx context.Context, name string, input json.RawMessage) (
 	if _, refused := out.(toolProblem); refused {
 		outcome = outcomeRefused
 	}
+	telemetry.SetLLMOutput(span, assistant.MaskedJSON(json.RawMessage(raw)))
 	return string(raw), step, nil
 }
 

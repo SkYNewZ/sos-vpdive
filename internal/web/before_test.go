@@ -394,28 +394,35 @@ func TestSubmissionTraceHoldsTheModelCall(t *testing.T) {
 	v.Set("description", "Texte témoin 7f3a : mon carnet est faux depuis la sortie.")
 	_, token := e.screen2(t, v)
 
-	var post, selection, summary sdktrace.ReadOnlySpan
+	var post, chain, selection, summary sdktrace.ReadOnlySpan
 	for _, s := range rec.Ended() {
 		switch s.Name() {
 		case "POST /demandes":
 			post = s
+		case "ticket.suggest":
+			chain = s
 		case "llm.decisions":
 			selection = s
 		case "summary.messages":
 			summary = s
 		}
 		for _, a := range s.Attributes() {
+			if strings.HasPrefix(string(a.Key), "langfuse.") {
+				continue // only the Langfuse exporter reads them, masked (TestLangfuseSubmissionTraceIsMasked)
+			}
 			for _, witness := range []string{"7f3a", "9c2d", "Martin", "lea.martin", token} {
 				assert.NotContains(t, a.Value.String(), witness, s.Name())
 			}
 		}
 	}
 	require.NotNil(t, post)
+	require.NotNil(t, chain)
 	require.NotNil(t, selection)
 	require.NotNil(t, summary)
+	assert.Equal(t, post.SpanContext().SpanID(), chain.Parent().SpanID(), "the model calls belong to the submission span")
 	for _, call := range []sdktrace.ReadOnlySpan{selection, summary} {
 		assert.Equal(t, post.SpanContext().TraceID(), call.SpanContext().TraceID(), "one trace for the submission")
-		assert.Equal(t, post.SpanContext().SpanID(), call.Parent().SpanID(), "both calls belong to the submission span")
+		assert.Equal(t, chain.SpanContext().SpanID(), call.Parent().SpanID(), "both calls run under ticket.suggest")
 	}
 	for _, witness := range []string{"7f3a", "9c2d", "lea.martin", token} {
 		assert.NotContains(t, e.logs.String(), witness)
