@@ -25,6 +25,7 @@ type LangfuseOptions struct {
 // ObservationType is the Langfuse kind of an LLM span.
 type ObservationType string
 
+// Observation types, as Langfuse names them.
 const (
 	ObservationAgent      ObservationType = "agent"
 	ObservationChain      ObservationType = "chain"
@@ -205,6 +206,7 @@ func (e withoutLangfuse) Shutdown(ctx context.Context) error { return e.next.Shu
 // span overrides an exported span's attributes, and its parent for a root.
 type span struct {
 	sdktrace.ReadOnlySpan
+
 	attrs []attribute.KeyValue
 	root  bool
 }

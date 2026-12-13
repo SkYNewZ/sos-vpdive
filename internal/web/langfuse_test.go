@@ -27,7 +27,7 @@ func langfuseSpans(t *testing.T) *tracetest.InMemoryExporter {
 func langfuseAttrs(s tracetest.SpanStub) map[string]string {
 	attrs := map[string]string{}
 	for _, a := range s.Attributes {
-		attrs[string(a.Key)] = a.Value.Emit()
+		attrs[string(a.Key)] = a.Value.String()
 	}
 	return attrs
 }
