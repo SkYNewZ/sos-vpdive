@@ -188,7 +188,7 @@ func (t *toolbox) run(ctx context.Context, name string, input json.RawMessage) (
 	if _, refused := out.(toolProblem); refused {
 		outcome = outcomeRefused
 	}
-	telemetry.SetLLMOutput(span, assistant.MaskedJSON(json.RawMessage(raw)))
+	telemetry.SetLLMOutput(span, string(raw)) // masked above, with the conversation's addresses
 	return string(raw), step, nil
 }
 

@@ -78,7 +78,7 @@ func TestLangfuseGetsTheLLMSpansOnly(t *testing.T) {
 	ctx, root := tracer.Start(ctx, "assistant.answer", opt)
 	SetLLMInput(root, "question [email 1]")
 	_, gen := tracer.Start(ctx, "llm.messages", LLM(ctx, ObservationGeneration))
-	SetLLMUsage(gen, "claude-test", Usage{Input: 10, Output: 5, CacheRead: 3}, 0.25)
+	SetLLMUsage(gen, "claude-test", Usage{Input: 10, Output: 5, CacheRead: 3}, 250_000)
 	gen.End()
 	root.End()
 	httpSpan.End()
@@ -129,7 +129,7 @@ func TestLLMContentIsCapped(t *testing.T) {
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(mem))
 	_, s := tp.Tracer("test").Start(context.Background(), "llm.messages")
 	SetLLMOutput(s, strings.Repeat("é", contentLimit))
-	SetLLMInput(s, map[string]int{"n": 1})
+	SetLLMInput(s, `{"n":1}`)
 	s.End()
 
 	attrs := mem.GetSpans().Snapshots()[0].Attributes()

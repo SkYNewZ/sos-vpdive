@@ -209,7 +209,7 @@ func (c *Client) Choose(ctx context.Context, req Request, fiches []Fiche, catego
 // masked, for Langfuse.
 func traceResult(span trace.Span, model string, prices config.Prices, res Result) {
 	u := assistant.Usage{Input: res.InputTokens, Output: res.OutputTokens}
-	telemetry.SetLLMUsage(span, model, telemetry.Usage{Input: u.Input, Output: u.Output}, float64(u.CostMicro(prices))/1e6)
+	telemetry.SetLLMUsage(span, model, telemetry.Usage{Input: u.Input, Output: u.Output}, u.CostMicro(prices))
 	if res.Summary != "" {
 		summary, _ := assistant.Mask(res.Summary, nil)
 		telemetry.SetLLMOutput(span, summary)

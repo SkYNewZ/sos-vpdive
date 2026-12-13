@@ -20,8 +20,8 @@ func (c *Client) traceCall(span trace.Span, k call, rep reply) {
 		telemetry.SetLLMOutput(span, MaskedJSON(tracedBlocks(rep.Content)))
 	}
 	u := rep.Usage
-	cost := float64(u.CostMicro(c.prices)) / 1e6
-	telemetry.SetLLMUsage(span, c.Model, telemetry.Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}, cost)
+	telemetry.SetLLMUsage(span, c.Model, telemetry.Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite},
+		u.CostMicro(c.prices))
 }
 
 type tracedMessage struct {

@@ -91,30 +91,13 @@ func llmAttributes(ctx context.Context, typ ObservationType) []attribute.KeyValu
 
 // SetLLMInput records what an LLM span read. The caller masks it first:
 // it goes to Langfuse as is, cut at contentLimit.
-func SetLLMInput(span trace.Span, v any) { setContent(span, attrInput, v) }
+func SetLLMInput(span trace.Span, text string) {
+	span.SetAttributes(attrInput.String(capContent(text)))
+}
 
 // SetLLMOutput records what an LLM span produced, masked by the caller.
-func SetLLMOutput(span trace.Span, v any) { setContent(span, attrOutput, v) }
-
-func setContent(span trace.Span, key attribute.Key, v any) {
-	if !span.IsRecording() {
-		return
-	}
-	var text string
-	switch v := v.(type) {
-	case string:
-		text = v
-	case []byte:
-		text = string(v)
-	default:
-		data, err := json.Marshal(v)
-		if err != nil {
-			text = fmt.Sprintf("unencodable %T", v)
-		} else {
-			text = string(data)
-		}
-	}
-	span.SetAttributes(key.String(capContent(text)))
+func SetLLMOutput(span trace.Span, text string) {
+	span.SetAttributes(attrOutput.String(capContent(text)))
 }
 
 func capContent(text string) string {
@@ -137,15 +120,16 @@ type Usage struct {
 }
 
 // SetLLMUsage records a generation's model, tokens and, when known
-// (costUSD > 0), its cost: Langfuse has no price for every model.
-func SetLLMUsage(span trace.Span, model string, u Usage, costUSD float64) {
+// (costMicro > 0, in micro-dollars), its cost: Langfuse has no price for
+// every model.
+func SetLLMUsage(span trace.Span, model string, u Usage, costMicro int64) {
 	usage, err := json.Marshal(u)
 	if err != nil {
 		return
 	}
 	span.SetAttributes(attrModel.String(model), attrUsage.String(string(usage)))
-	if costUSD > 0 {
-		span.SetAttributes(attrCost.String(fmt.Sprintf(`{"total":%g}`, costUSD)))
+	if costMicro > 0 {
+		span.SetAttributes(attrCost.String(fmt.Sprintf(`{"total":%g}`, float64(costMicro)/1e6)))
 	}
 }
 
