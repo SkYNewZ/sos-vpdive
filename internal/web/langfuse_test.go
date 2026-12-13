@@ -53,7 +53,10 @@ func assertNoWitness(t *testing.T, spans tracetest.SpanStubs) {
 
 func TestLangfuseAssistantTraceIsMasked(t *testing.T) {
 	mem := langfuseSpans(t)
-	stub := &streamStub{replies: []string{sseTool(t, "find_member", `{"query":"Hugo Bernard"}`), sseText(t, "Hugo a payé.")}}
+	// A tool name the model made up comes back in the tool's result: the
+	// witness then sits in a tool result and in the history the next call sends.
+	stub := &streamStub{replies: []string{sseTool(t, "find_member", `{"query":"Hugo Bernard"}`),
+		sseTool(t, langfuseMail, `{}`), sseText(t, "Hugo a payé.")}}
 	e, cookie := assistantEnv(t, stub, 50)
 	e.ask(t, cookie, url.Values{"text": {"Hugo Bernard écrit de " + langfuseMail + ", " + langfusePhone + ", IBAN " + langfuseIBAN}})
 
@@ -70,8 +73,8 @@ func TestLangfuseAssistantTraceIsMasked(t *testing.T) {
 	}
 	assert.NotContains(t, byName, "POST /assistant/messages", "HTTP spans stay home")
 	require.Len(t, byName["assistant.answer"], 1)
-	require.Len(t, byName["llm.messages"], 2)
-	require.Len(t, byName["assistant.tool"], 1)
+	require.Len(t, byName["llm.messages"], 3)
+	require.Len(t, byName["assistant.tool"], 2)
 
 	root := byName["assistant.answer"][0]
 	assert.False(t, root.Parent.IsValid(), "the root has no parent for Langfuse")
@@ -82,7 +85,7 @@ func TestLangfuseAssistantTraceIsMasked(t *testing.T) {
 	assert.Contains(t, attrs["langfuse.observation.input"], "[iban]")
 	assert.Equal(t, "Hugo a payé.", attrs["langfuse.observation.output"])
 
-	gen := langfuseAttrs(byName["llm.messages"][1])
+	gen := langfuseAttrs(byName["llm.messages"][2])
 	assert.Equal(t, "generation", gen["langfuse.observation.type"])
 	assert.Equal(t, "test-model", gen["gen_ai.request.model"])
 	assert.Contains(t, gen["langfuse.observation.usage_details"], `"input":`)
@@ -94,6 +97,8 @@ func TestLangfuseAssistantTraceIsMasked(t *testing.T) {
 	assert.Equal(t, "tool", tool["langfuse.observation.type"])
 	assert.JSONEq(t, `{"query":"Hugo Bernard"}`, tool["langfuse.observation.input"])
 	assert.Contains(t, tool["langfuse.observation.output"], "Bernard")
+	assert.Contains(t, langfuseAttrs(byName["assistant.tool"][1])["langfuse.observation.output"], "outil inconnu : [email 1]")
+	assert.Contains(t, gen["langfuse.observation.input"], `"name":"[email 1]"`, "the made-up name in the history")
 }
 
 func TestLangfuseSubmissionTraceIsMasked(t *testing.T) {

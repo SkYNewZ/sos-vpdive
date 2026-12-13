@@ -36,7 +36,7 @@ func (s *Server) chooser(sub tickets.Submission) tickets.Chooser {
 	}
 	return func(ctx context.Context) (tickets.Suggestion, bool) {
 		req := s.suggestRequest(sub)
-		ctx, llm := telemetry.LLMRoot(ctx, "ticket-suggest", "", telemetry.ObservationChain)
+		ctx, llm := telemetry.LLMRoot(ctx, telemetry.TraceTicketSuggest, "", telemetry.ObservationChain)
 		ctx, span := s.tracer.Start(ctx, "ticket.suggest", llm)
 		defer span.End()
 		telemetry.SetLLMInput(span, assistant.MaskedJSON(req))

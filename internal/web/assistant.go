@@ -426,7 +426,7 @@ func (s *Server) assistantAsk(w http.ResponseWriter, r *http.Request) {
 // streamAnswer runs the answer and streams it. The journal gets its row
 // whatever happens.
 func (s *Server) streamAnswer(ctx context.Context, out *ndjson, c assistant.Conversation, text string, ticket *tickets.Detail, account string) {
-	ctx, llm := telemetry.LLMRoot(ctx, "assistant", c.ID, telemetry.ObservationAgent)
+	ctx, llm := telemetry.LLMRoot(ctx, telemetry.TraceAssistant, c.ID, telemetry.ObservationAgent)
 	ctx, span := s.tracer.Start(ctx, "assistant.answer", llm)
 	defer span.End()
 	question, _ := assistant.Mask(questionOf(text, ticket), c.Emails)

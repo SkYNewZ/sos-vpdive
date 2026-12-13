@@ -25,6 +25,15 @@ type LangfuseOptions struct {
 // ObservationType is the Langfuse kind of an LLM span.
 type ObservationType string
 
+// TraceName names a Langfuse trace: one per user action.
+type TraceName string
+
+// Trace names.
+const (
+	TraceAssistant     TraceName = "assistant"
+	TraceTicketSuggest TraceName = "ticket-suggest"
+)
+
 // Observation types, as Langfuse names them.
 const (
 	ObservationAgent      ObservationType = "agent"
@@ -48,14 +57,17 @@ const (
 	contentLimit    = 32 << 10
 )
 
-type llmTrace struct{ name, session string }
+type llmTrace struct {
+	name    TraceName
+	session string
+}
 
 type llmTraceKey struct{}
 
 // LLMRoot starts a Langfuse trace: the span started with the returned option
 // is its root, named name, and every LLM span under ctx carries name and
 // session, as Langfuse wants them on each span.
-func LLMRoot(ctx context.Context, name, session string, typ ObservationType) (context.Context, trace.SpanStartOption) {
+func LLMRoot(ctx context.Context, name TraceName, session string, typ ObservationType) (context.Context, trace.SpanStartOption) {
 	ctx = context.WithValue(ctx, llmTraceKey{}, llmTrace{name: name, session: session})
 	return ctx, trace.WithAttributes(append(llmAttributes(ctx, typ), attrRoot.Bool(true))...)
 }
@@ -69,7 +81,7 @@ func LLM(ctx context.Context, typ ObservationType) trace.SpanStartOption {
 func llmAttributes(ctx context.Context, typ ObservationType) []attribute.KeyValue {
 	attrs := []attribute.KeyValue{attrType.String(string(typ))}
 	if t, ok := ctx.Value(llmTraceKey{}).(llmTrace); ok {
-		attrs = append(attrs, attrTraceName.String(t.name))
+		attrs = append(attrs, attrTraceName.String(string(t.name)))
 		if t.session != "" {
 			attrs = append(attrs, attrSession.String(t.session))
 		}

@@ -23,6 +23,7 @@ import (
 )
 
 type fakeLangfuse struct {
+	anyPath bool // a generic collector or Sentry: any OTLP path
 	mu      sync.Mutex
 	headers http.Header
 	spans   []*tracepb.Span
@@ -31,7 +32,7 @@ type fakeLangfuse struct {
 func (f *fakeLangfuse) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(r.Body)
 	var req collector.ExportTraceServiceRequest
-	if err != nil || r.URL.Path != "/api/public/otel/v1/traces" || proto.Unmarshal(body, &req) != nil {
+	if err != nil || (!f.anyPath && r.URL.Path != "/api/public/otel/v1/traces") || proto.Unmarshal(body, &req) != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -139,6 +140,34 @@ func TestLLMContentIsCapped(t *testing.T) {
 			assert.True(t, strings.HasSuffix(a.Value.AsString(), "…[tronqué]"))
 		case attrInput:
 			assert.JSONEq(t, `{"n":1}`, a.Value.AsString())
+		}
+	}
+}
+
+func TestSetupKeepsLangfuseAttributesFromOtherExporters(t *testing.T) {
+	restoreGlobalProvider(t)
+	collector := &fakeLangfuse{anyPath: true}
+	generic := httptest.NewServer(collector)
+	defer generic.Close()
+	sentry := &fakeLangfuse{anyPath: true}
+	sentrySrv := httptest.NewServer(sentry)
+	defer sentrySrv.Close()
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", generic.URL+"/v1/traces")
+
+	_, shutdown, err := Setup(context.Background(), NewLogger(&bytes.Buffer{}, slog.LevelInfo),
+		SentryOptions{DSN: "http://public@" + strings.TrimPrefix(sentrySrv.URL, "http://") + "/42"}, LangfuseOptions{})
+	require.NoError(t, err)
+	ctx, opt := LLMRoot(context.Background(), "assistant", "conv-1", ObservationAgent)
+	_, s := otel.Tracer("test").Start(ctx, "assistant.answer", opt)
+	SetLLMInput(s, "PRIVATE_question")
+	s.End()
+	require.NoError(t, shutdown(context.Background()))
+
+	for name, f := range map[string]*fakeLangfuse{"generic": collector, "sentry": sentry} {
+		require.Len(t, f.spans, 1, name)
+		for _, a := range f.spans[0].GetAttributes() {
+			assert.False(t, strings.HasPrefix(a.GetKey(), "langfuse."), "%s got %s", name, a.GetKey())
 		}
 	}
 }
