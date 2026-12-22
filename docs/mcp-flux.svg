@@ -82,6 +82,6 @@
 <line class="call" x1="170" y1="618" x2="564" y2="618"/>
 <circle class="dot" cx="192" cy="653" r="10"/>
 <text class="num" x="192" y="657">11</text>
-<text class="msg" x="210" y="658">résultats en JSON, téléphones et IBAN masqués</text>
+<text class="msg" x="210" y="658">résultats ; téléphones et IBAN masqués (texte)</text>
 <line class="back" x1="570" y1="672" x2="176" y2="672"/>
 </svg>

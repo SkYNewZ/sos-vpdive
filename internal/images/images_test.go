@@ -136,6 +136,7 @@ func TestSanitizeRefusals(t *testing.T) {
 		{"gif", []byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;"), ErrNotImage},
 		{"truncated png", pngHeader(10, 10), ErrNotImage},
 		{"over 40 Mpx, header only", pngHeader(8000, 5001), ErrTooManyPixels},
+		{"a sliver, header only", pngHeader(1, 65_536), ErrTooManyPixels},
 		{"zero width", pngHeader(0, 10), ErrNotImage},
 		{"over 5 MB", append(pngHeader(10, 10), make([]byte, MaxBytes)...), ErrTooBig},
 	}
@@ -194,4 +195,31 @@ func TestAvatarTurnsPhotoUpright(t *testing.T) {
 func TestAvatarRefusesNonImage(t *testing.T) {
 	_, err := Avatar([]byte("%PDF-1.7"))
 	require.ErrorIs(t, err, ErrNotImage)
+}
+
+func TestForModelShrinksToModelSide(t *testing.T) {
+	for name, c := range map[string]struct{ w, h, wantW, wantH int }{
+		"phone":  {1080, 2340, 723, ModelSide},
+		"wide":   {3136, 10, ModelSide, 5},
+		"sliver": {4000, 1, ModelSide, 1},
+		"small":  {40, 30, 40, 30},
+	} {
+		out, err := ForModel(encodePNG(t, testImage(c.w, c.h)))
+		require.NoError(t, err, name)
+		cfg, err := jpeg.DecodeConfig(bytes.NewReader(out))
+		require.NoError(t, err, name)
+		assert.Equal(t, []int{c.wantW, c.wantH}, []int{cfg.Width, cfg.Height}, name)
+	}
+	_, err := ForModel([]byte("bonjour"))
+	require.ErrorIs(t, err, ErrNotImage)
+	_, err = ForModel(pngHeader(65_536, 1))
+	require.ErrorIs(t, err, ErrTooManyPixels)
+}
+
+func TestForModelPutsTransparencyOnWhite(t *testing.T) {
+	out, err := ForModel(encodePNG(t, image.NewNRGBA(image.Rect(0, 0, 8, 8))))
+	require.NoError(t, err)
+	img, err := jpeg.Decode(bytes.NewReader(out))
+	require.NoError(t, err)
+	assert.Greater(t, color.GrayModel.Convert(img.At(4, 4)).(color.Gray).Y, uint8(0xF0))
 }

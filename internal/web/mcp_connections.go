@@ -20,10 +20,11 @@ import (
 const connectionsPath = accountPath + "/connexions"
 
 // tokenPair are the tokens of a connection, as the client receives them
-// once: the database keeps their hashes.
+// once: the database keeps their hashes. scope is what they open.
 type tokenPair struct {
 	access  string
 	refresh string
+	scope   string
 }
 
 func newTokenPair() (tokenPair, error) {
@@ -42,12 +43,13 @@ func (s *Server) createConnection(ctx context.Context, a admins.Account, req oau
 	if err != nil {
 		return tokenPair{}, err
 	}
+	pair.scope = scopeGranted
 	now := s.now()
 	_, err = s.db.ExecContext(ctx,
 		`INSERT INTO mcp_connections (username, credential_hash, client_id, client_name, scope,
 		   access_hash, access_expires_at, refresh_hash, created_at, last_used_at, expires_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.Username, a.CredentialHash(), req.clientID, req.clientName, scopeRead,
+		a.Username, a.CredentialHash(), req.clientID, req.clientName, pair.scope,
 		secure.TokenHash(pair.access), now.Add(accessTTL).Unix(), secure.TokenHash(pair.refresh),
 		now.Unix(), now.Unix(), now.Add(connectionTTL).Unix())
 	if err != nil {
@@ -77,10 +79,10 @@ func (s *Server) rotateConnection(ctx context.Context, refresh, clientID string)
 			retired          sql.NullInt64 // when hash was replaced; NULL for the token in force
 		)
 		err := tx.QueryRowContext(ctx,
-			`SELECT c.id, c.username, c.credential_hash, c.client_id, c.expires_at, r.retired_at
+			`SELECT c.id, c.username, c.credential_hash, c.client_id, c.scope, c.expires_at, r.retired_at
 			 FROM mcp_connections c LEFT JOIN mcp_retired_tokens r ON r.connection_id = c.id AND r.refresh_hash = ?
 			 WHERE c.refresh_hash = ? OR r.refresh_hash IS NOT NULL`, hash, hash).
-			Scan(&id, &username, &credential, &client, &expires, &retired)
+			Scan(&id, &username, &credential, &client, &pair.scope, &expires, &retired)
 		if errors.Is(err, sql.ErrNoRows) {
 			refused = true
 			return nil
@@ -156,7 +158,7 @@ type connectionRow struct {
 }
 
 // accessLabel names what a connection's scope lets its application do.
-var accessLabel = map[string]string{scopeRead: "Lecture seule"}
+var accessLabel = map[string]string{scopeRead: "Lecture seule, sans les captures", scopeGranted: "Lecture seule, captures comprises"}
 
 // connectionsOf lists the connections of username, the latest first.
 func (s *Server) connectionsOf(ctx context.Context, username string) ([]connectionRow, error) {

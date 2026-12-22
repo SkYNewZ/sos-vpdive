@@ -429,7 +429,7 @@ To take an application's access away, go back to « Connexions » and choose
 
 | Area | Tools |
 | --- | --- |
-| Requests | The list with its filters, one request with its messages, internal notes and journal, and monthly figures by category |
+| Requests | The list with its filters, one request with its messages, internal notes and journal, its screenshots, and monthly figures by category |
 | Members | Search, payments (VPDive, Mollie and carnet cards), outings, membership campaign, FFESSM licence |
 | Club | The calendar and one outing with its participants, cancelled outings still to settle, the membership follow-up, payments to check, the state of each import |
 
@@ -442,8 +442,11 @@ other documentation.
 What a tool returns goes to the provider of the member's assistant, under the
 member's own Claude or ChatGPT account. Names, amounts, the text of requests,
 internal notes and email addresses are sent as they are. Phone numbers and
-bank details (IBAN or French RIB) are masked by pattern. Screenshots, fiches
-and the summaries written by the app's own models are never sent. Asked about one person, a name that
+bank details (IBAN or French RIB) are masked by pattern in text. A screenshot
+is sent when the assistant opens it, one at a time, and nothing in the picture
+is masked. Fiches and the summaries written by the app's own models are never
+sent. A connection made before screenshots were added cannot open them until
+its owner connects the application again. Asked about one person, a name that
 several people bear returns no payments, outings or membership. The lists
 (membership follow-up, payments to check, an outing's participants) show that
 person's row with a homonym flag, as the committee pages do.
@@ -463,8 +466,8 @@ person's row with a homonym flag, as the committee pages do.
   address, let the applications' servers in; Anthropic publishes its range.
 - An access token lasts one hour. A connection ends 30 days after its last
   use, when its owner revokes it, or when the account's password changes.
-- A connection makes 600 calls an hour at most, and 30 lookups an hour in the
-  federation's register.
+- A connection makes 600 calls an hour at most, opens 60 screenshots, and makes
+  30 lookups in the federation's register.
 - Logs and traces name the tool that was called, never what it was asked or
   what it returned.
 
@@ -569,7 +572,8 @@ On a real Android phone and a real iPhone:
   assistant »).
 - With the MCP server on, what its tools return goes to the provider of each
   member's own assistant: internal notes and email addresses included, phone
-  numbers and bank details masked, screenshots never (see « MCP server »).
+  numbers and bank details masked in text, screenshots unmasked when the
+  assistant opens one (see « MCP server »).
 - Erasing a person on the « Effacement » page deletes their requests, their
   member entry and every payment, Mollie line, carnet card, calendar
   participation and unregistration under their name, a namesake's included.

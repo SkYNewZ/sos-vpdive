@@ -37,9 +37,13 @@ const (
 	// carries the code back to the client.
 	responseCode = "code"
 
-	// scopeRead is the only scope so far: every tool reads. A write scope
-	// would join it here, in the metadata and on the consent screen.
-	scopeRead = "read"
+	// Every tool reads. A write scope would join these here, in the metadata
+	// and on the consent screen.
+	scopeRead     = "read"
+	scopeCaptures = "captures" // the members' screenshots, which nothing masks
+	// scopeGranted is what the consent screen describes and grants.
+	// Connections made before the screenshots joined it hold scopeRead alone.
+	scopeGranted = scopeRead + " " + scopeCaptures
 
 	accessTTL     = time.Hour
 	connectionTTL = sessionTTL // of the refresh token, renewed at each use
@@ -277,7 +281,7 @@ func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 }
 
 // oauthInvalid is the error code of a request the client got wrong, "" for
-// a sound one. The scope asked is not read: read is the only one to grant.
+// a sound one. The scope asked is not read: a consent grants scopeGranted.
 func (s *Server) oauthInvalid(q url.Values) string {
 	switch {
 	case q.Get("response_type") != responseCode:
@@ -400,7 +404,7 @@ func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
 		s.oauthTokenError(w, r, err)
 	default:
 		s.writeJSON(w, r, http.StatusOK, tokenResponse{AccessToken: pair.access, TokenType: "Bearer",
-			ExpiresIn: int(accessTTL / time.Second), RefreshToken: pair.refresh, Scope: scopeRead})
+			ExpiresIn: int(accessTTL / time.Second), RefreshToken: pair.refresh, Scope: pair.scope})
 	}
 }
 
@@ -448,7 +452,7 @@ func (s *Server) oauthServerMetadata(w http.ResponseWriter, r *http.Request) {
 		"grant_types_supported":                          []string{"authorization_code", "refresh_token"},
 		"code_challenge_methods_supported":               []string{"S256"},
 		"token_endpoint_auth_methods_supported":          []string{"none"},
-		"scopes_supported":                               []string{scopeRead},
+		"scopes_supported":                               []string{scopeRead, scopeCaptures},
 		"client_id_metadata_document_supported":          true,
 		"authorization_response_iss_parameter_supported": true,
 	})
@@ -460,7 +464,7 @@ func (s *Server) oauthResourceMetadata(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, r, http.StatusOK, map[string]any{
 		"resource":                 s.mcpURL(),
 		"authorization_servers":    []string{s.adminOrigin()},
-		"scopes_supported":         []string{scopeRead},
+		"scopes_supported":         []string{scopeRead, scopeCaptures},
 		"bearer_methods_supported": []string{"header"},
 	})
 }

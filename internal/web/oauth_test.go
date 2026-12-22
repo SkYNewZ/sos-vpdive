@@ -172,7 +172,7 @@ func TestOAuthFullFlow(t *testing.T) {
 	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 	assert.Equal(t, "Bearer", tok.TokenType)
 	assert.Equal(t, 3600, tok.ExpiresIn)
-	assert.Equal(t, scopeRead, tok.Scope)
+	assert.Equal(t, scopeGranted, tok.Scope)
 	assert.True(t, secure.IsToken(tok.AccessToken))
 	assert.True(t, secure.IsToken(tok.RefreshToken))
 
@@ -187,7 +187,7 @@ func TestOAuthFullFlow(t *testing.T) {
 	assert.Equal(t, "alice", username)
 	assert.Equal(t, clientID, client)
 	assert.Equal(t, "Claude", name)
-	assert.Equal(t, scopeRead, scope)
+	assert.Equal(t, scopeGranted, scope)
 	assert.Equal(t, secure.TokenHash(tok.AccessToken), access, "only hashes are stored")
 	assert.Equal(t, secure.TokenHash(tok.RefreshToken), refresh)
 	assert.Equal(t, e.clock.now().Add(30*24*time.Hour).Unix(), expires)
@@ -461,7 +461,7 @@ func TestOAuthRefreshRotates(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.NotEqual(t, first.AccessToken, second.AccessToken)
 	assert.NotEqual(t, first.RefreshToken, second.RefreshToken)
-	assert.Equal(t, scopeRead, second.Scope)
+	assert.Equal(t, scopeGranted, second.Scope)
 
 	var (
 		access  []byte
@@ -541,7 +541,7 @@ func TestOAuthMetadataDocuments(t *testing.T) {
 	assert.Equal(t, origin+"/oauth/token", server["token_endpoint"])
 	assert.Equal(t, []any{"S256"}, server["code_challenge_methods_supported"])
 	assert.Equal(t, []any{"none"}, server["token_endpoint_auth_methods_supported"])
-	assert.Equal(t, []any{"read"}, server["scopes_supported"])
+	assert.Equal(t, []any{"read", "captures"}, server["scopes_supported"])
 	assert.Equal(t, true, server["client_id_metadata_document_supported"])
 	assert.Equal(t, true, server["authorization_response_iss_parameter_supported"])
 	assert.NotContains(t, server, "registration_endpoint")
@@ -553,7 +553,7 @@ func TestOAuthMetadataDocuments(t *testing.T) {
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resource))
 		assert.Equal(t, mcpResource, resource["resource"], path)
 		assert.Equal(t, []any{origin}, resource["authorization_servers"], path)
-		assert.Equal(t, []any{"read"}, resource["scopes_supported"], path)
+		assert.Equal(t, []any{"read", "captures"}, resource["scopes_supported"], path)
 	}
 	assert.Equal(t, http.StatusNotFound, e.do(t, http.MethodGet, publicHost, oauthServerMeta, nil).Code, "committee host only")
 	assert.Equal(t, http.StatusForbidden, e.do(t, http.MethodGet, adminHost, "/connexion", nil, robot).Code, "the pages still refuse robots")
@@ -616,7 +616,7 @@ func TestConnectionsPageListsAndRevokes(t *testing.T) {
 	rec = e.do(t, http.MethodGet, adminHost, connectionsPath, nil, withCookie(cookie))
 	body := rec.Body.String()
 	assert.Contains(t, body, "Claude")
-	assert.Contains(t, body, "127.0.0.1 · Lecture seule")
+	assert.Contains(t, body, "127.0.0.1 · Lecture seule, captures comprises")
 	assert.NotContains(t, body, "ChatGPT de Bob", "an account sees its own connections")
 	assert.NotContains(t, body, "renommer", "a connection cannot be renamed")
 

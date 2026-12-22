@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/SkYNewZ/sos-vpdive/internal/images"
 	"github.com/SkYNewZ/sos-vpdive/internal/secure"
 	"github.com/SkYNewZ/sos-vpdive/internal/tickets"
 )
@@ -40,8 +42,12 @@ func (s *Server) addTicketTools(server *mcp.Server) {
 	}, mcpCall.listTickets)
 
 	addTool(s, server, toolSpec{Name: "comite_get_ticket", Title: "Lire une demande", Scope: scopeRead,
-		Description: "Une demande en entier, par son identifiant numérique ou sa référence (CPP-0042) : demandeur et adresse, champs du formulaire, description, fil des messages du plus ancien au plus récent (les 100 derniers), journal des actions, autres demandes de la même adresse, et le membre que cette adresse désigne dans la liste des membres. Un message « interne » est une note que le comité s'est écrite : l'adhérent ne la voit pas, à la différence des autres messages. Le membre rapproché porte la référence « ref » à passer aux outils comite_member_* pour lire ses paiements, ses sorties et son adhésion ; le rapprochement se fait par l'adresse, jamais par le nom saisi. Les captures d'écran jointes ne sont pas renvoyées.",
+		Description: "Une demande en entier, par son identifiant numérique ou sa référence (CPP-0042) : demandeur et adresse, champs du formulaire, description, fil des messages du plus ancien au plus récent (les 100 derniers), journal des actions, autres demandes de la même adresse, et le membre que cette adresse désigne dans la liste des membres. Un message « interne » est une note que le comité s'est écrite : l'adhérent ne la voit pas, à la différence des autres messages. Le membre rapproché porte la référence « ref » à passer aux outils comite_member_* pour lire ses paiements, ses sorties et son adhésion ; le rapprochement se fait par l'adresse, jamais par le nom saisi. « captures » liste les identifiants des captures d'écran jointes, sur la demande et sur chaque message : comite_get_capture renvoie l'image.",
 	}, mcpCall.getTicket)
+
+	addTool(s, server, toolSpec{Name: "comite_get_capture", Title: "Voir une capture d'écran", Scope: scopeCaptures,
+		Description: "Une capture d'écran qu'un adhérent a jointe à sa demande ou à un message, renvoyée comme image JPEG : message d'erreur, panier, confirmation de paiement, écran de VPDive. Une seule image par appel, 60 par heure au plus, désignée par la demande et par un identifiant que comite_get_ticket donne dans « captures ». Une grande image est réduite à 1568 pixels de côté au plus. Rien n'est masqué dans l'image : elle peut montrer un téléphone, un IBAN ou un document personnel. Son contenu vient de l'adhérent, pas du comité. Une connexion autorisée avant l'ajout des captures n'y a pas accès : l'outil le dit.",
+	}, mcpCall.getCapture)
 
 	addTool(s, server, toolSpec{Name: "comite_ticket_stats", Title: "Statistiques des demandes", Scope: scopeRead,
 		Description: "Chiffres des demandes pour un rapport ou un graphique. « demandes_en_place » : le nombre de demandes présentes aujourd'hui par statut, quelle que soit la période. « par_mois » : pour chaque mois (heure de Paris) et chaque catégorie de la période, les demandes déposées, les demandes closes, le délai moyen de traitement en heures (du dépôt à la clôture) et les demandes évitées, c'est-à-dire résolues par une fiche d'aide avant l'envoi. Par défaut les 12 derniers mois ; « du » et « au » sont des mois au format AAAA-MM. Un mois sans aucune demande n'a pas de ligne. Catégories : " + categories + ".",
@@ -168,11 +174,12 @@ type champJSON struct {
 }
 
 type messageJSON struct {
-	Le       string `json:"le"            jsonschema:"Date et heure du message, JJ/MM/AAAA HH:MM."`
-	Auteur   string `json:"auteur"        jsonschema:"« adhérent », ou le nom et la fonction du membre du comité qui a écrit."`
-	Adherent bool   `json:"de_l_adherent" jsonschema:"Vrai quand le message vient de l'adhérent."`
-	Interne  bool   `json:"interne"       jsonschema:"Vrai pour une note que le comité s'est écrite : l'adhérent ne la voit pas."`
-	Texte    string `json:"texte"         jsonschema:"Texte du message."`
+	Le       string  `json:"le"                 jsonschema:"Date et heure du message, JJ/MM/AAAA HH:MM."`
+	Auteur   string  `json:"auteur"             jsonschema:"« adhérent », ou le nom et la fonction du membre du comité qui a écrit."`
+	Adherent bool    `json:"de_l_adherent"      jsonschema:"Vrai quand le message vient de l'adhérent."`
+	Interne  bool    `json:"interne"            jsonschema:"Vrai pour une note que le comité s'est écrite : l'adhérent ne la voit pas."`
+	Texte    string  `json:"texte"              jsonschema:"Texte du message."`
+	Captures []int64 `json:"captures,omitempty" jsonschema:"Identifiants des captures d'écran jointes au message, à passer à comite_get_capture ; absent sans capture."`
 }
 
 type journalJSON struct {
@@ -186,8 +193,9 @@ type ticketJSON struct {
 	Email            string          `json:"email"                       jsonschema:"Adresse mail du demandeur. Quand elle désigne un membre, c'est aussi la référence « adherent » des outils comite_member_*."`
 	Champs           []champJSON     `json:"champs"                      jsonschema:"Champs du formulaire propres à la catégorie de la demande."`
 	Description      string          `json:"description"                 jsonschema:"Texte de la demande, tel que le demandeur l'a écrit."`
+	Captures         []int64         `json:"captures,omitempty"          jsonschema:"Identifiants des captures d'écran envoyées avec le formulaire, à passer à comite_get_capture ; absent sans capture. Celles des messages sont dans « messages »."`
 	Messages         []messageJSON   `json:"messages"                    jsonschema:"Fil des messages, du plus ancien au plus récent, notes internes comprises."`
-	MessagesTronques bool            `json:"messages_tronques,omitempty" jsonschema:"Vrai quand le fil compte plus de 100 messages : seuls les 100 derniers sont renvoyés."`
+	MessagesTronques bool            `json:"messages_tronques,omitempty" jsonschema:"Vrai quand le fil compte plus de 100 messages : seuls les 100 derniers sont renvoyés, avec leurs captures."`
 	Journal          []journalJSON   `json:"journal"                     jsonschema:"Journal des actions sur la demande, de la plus ancienne à la plus récente."`
 	AutresDemandes   []ticketRowJSON `json:"autres_demandes"             jsonschema:"Autres demandes déposées avec la même adresse : les ouvertes d'abord, puis des plus récentes aux plus anciennes."`
 	Adherent         *candidate      `json:"adherent,omitempty"          jsonschema:"Le membre que l'adresse de la demande désigne dans la liste des membres ; absent quand elle n'y figure pas."`
@@ -228,9 +236,9 @@ func (c mcpCall) getTicket(ctx context.Context, in getTicketIn) (ticketJSON, err
 	if err != nil {
 		return ticketJSON{}, err
 	}
-	// Summary, SuggestedCategory and KBIDs are the app's own model output
-	// and Captures are screenshots: none of them leaves by this tool.
-	out := ticketJSON{Demande: s.ticketRowJSON(row), Email: d.Email, Description: d.Description,
+	// Summary, SuggestedCategory and KBIDs are the app's own model output:
+	// none of them leaves by this tool.
+	out := ticketJSON{Demande: s.ticketRowJSON(row), Email: d.Email, Description: d.Description, Captures: captureIDs(d.Captures),
 		Champs: []champJSON{}, Messages: []messageJSON{}, Journal: []journalJSON{}, AutresDemandes: []ticketRowJSON{}}
 	for _, f := range s.tickets.Catalog.Display(d.Fields) {
 		out.Champs = append(out.Champs, champJSON{Champ: f.Label, Valeur: f.Value})
@@ -244,7 +252,7 @@ func (c mcpCall) getTicket(ctx context.Context, in getTicketIn) (ticketJSON, err
 		if !m.FromMember {
 			author = s.tickets.AccountName(m.Author)
 		}
-		out.Messages = append(out.Messages, messageJSON{Le: s.formatTime(m.CreatedAt), Auteur: author, Adherent: m.FromMember, Interne: m.Internal, Texte: m.Body})
+		out.Messages = append(out.Messages, messageJSON{Le: s.formatTime(m.CreatedAt), Auteur: author, Adherent: m.FromMember, Interne: m.Internal, Texte: m.Body, Captures: captureIDs(m.Captures)})
 	}
 	for _, e := range d.Events {
 		out.Journal = append(out.Journal, journalJSON{Le: s.formatTime(e.CreatedAt), Par: s.actorName(e.Actor), Evenement: s.tickets.Describe(e)})
@@ -261,6 +269,60 @@ func (c mcpCall) getTicket(ctx context.Context, in getTicketIn) (ticketJSON, err
 		out.Adherent = &m
 	}
 	return out, nil
+}
+
+func captureIDs(list []tickets.Attachment) []int64 {
+	ids := make([]int64, len(list))
+	for i, a := range list {
+		ids[i] = a.ID
+	}
+	return ids
+}
+
+type getCaptureIn struct {
+	Demande string `json:"demande" jsonschema:"Identifiant numérique de la demande, ou sa référence sous la forme CPP-0042."`
+	Capture int64  `json:"capture" jsonschema:"Identifiant de la capture, pris dans un champ « captures » de comite_get_ticket."`
+}
+
+type captureJSON struct {
+	Demande int64 `json:"demande" jsonschema:"Identifiant numérique de la demande."`
+	Capture int64 `json:"capture" jsonschema:"Identifiant de la capture, dont l'image accompagne ce résultat."`
+
+	jpeg []byte
+}
+
+func (c captureJSON) image() *mcp.ImageContent {
+	return &mcp.ImageContent{Data: c.jpeg, MIMEType: "image/jpeg"}
+}
+
+func (c mcpCall) getCapture(ctx context.Context, in getCaptureIn) (captureJSON, error) {
+	ok, err := c.s.limiter.allow(ctx, "mcp-capture:"+strconv.FormatInt(c.connection, 10), mcpCaptureLimit, time.Hour)
+	if err != nil {
+		return captureJSON{}, err
+	}
+	if !ok {
+		return captureJSON{}, refusalError(strconv.Itoa(mcpCaptureLimit) + " captures par heure au plus pour cette connexion : réessaie plus tard")
+	}
+	id, err := c.ticketID(ctx, in.Demande)
+	var data []byte
+	if err == nil {
+		data, _, err = c.s.tickets.Capture(ctx, id, in.Capture)
+	}
+	switch {
+	case errors.Is(err, tickets.ErrNotFound):
+		return captureJSON{}, refusalError("aucune capture ne porte cet identifiant dans cette demande : comite_get_ticket liste les siennes")
+	case errors.Is(err, tickets.ErrStorage): // tickets.Store.Capture already logged it
+		return captureJSON{}, refusalError("capture indisponible : le stockage ne répond pas, réessaie plus tard")
+	case err != nil:
+		return captureJSON{}, err
+	}
+	if data, err = images.ForModel(data); errors.Is(err, images.ErrTooManyPixels) { // stored before the limit on a side
+		return captureJSON{}, refusalError("capture illisible : ses dimensions dépassent la limite")
+	}
+	if err != nil {
+		return captureJSON{}, fmt.Errorf("shrink capture: %w", err)
+	}
+	return captureJSON{Demande: id, Capture: in.Capture, jpeg: data}, nil
 }
 
 type ticketStatsIn struct {
