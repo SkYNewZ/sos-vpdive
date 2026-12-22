@@ -31,6 +31,7 @@ import (
 const (
 	mcpCallLimit    = 600 // requests per hour and connection
 	mcpLicenceLimit = 30  // register lookups per hour and connection
+	mcpCaptureLimit = 60  // screenshots per hour and connection: a batched request counts once in mcpCallLimit
 	mcpBodyLimit    = 1 << 20
 	mcpTouchEvery   = time.Minute // how often a connection's last use is written
 )
@@ -152,8 +153,7 @@ func (r refusalError) Error() string { return string(r) }
 var errMCPInternal = errors.New("erreur interne de l'outil : réessaie dans un instant")
 
 // toolSpec describes a tool to its client. Scope is what the connection
-// must have been granted to call it: read for every tool so far, and a tool
-// that needs no more is announced as read-only.
+// must have been granted to call it.
 type toolSpec struct {
 	Name        string
 	Title       string
@@ -161,14 +161,18 @@ type toolSpec struct {
 	Scope       string
 }
 
+// imageResult is a tool's output that comes with an image. It travels beside
+// the JSON, and nothing masks what it shows.
+type imageResult interface{ image() *mcp.ImageContent }
+
 // addTool registers a tool whose input and output schemas come from In and
 // Out. It is the one place where a call is traced, logged by its name only,
 // checked against the connection's scope, and where its result is masked:
-// phone numbers, IBANs and RIBs never leave, addresses do.
+// phone numbers, IBANs and RIBs never leave in text, addresses do.
 func addTool[In, Out any](s *Server, server *mcp.Server, spec toolSpec, run func(mcpCall, context.Context, In) (Out, error)) {
 	closed := false
 	tool := &mcp.Tool{Name: spec.Name, Title: spec.Title, Description: spec.Description,
-		Annotations: &mcp.ToolAnnotations{Title: spec.Title, ReadOnlyHint: spec.Scope == scopeRead, IdempotentHint: true, OpenWorldHint: &closed}}
+		Annotations: &mcp.ToolAnnotations{Title: spec.Title, ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &closed}}
 	mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 		var zero Out
 		ctx, span := s.tracer.Start(ctx, "mcp.tool", trace.WithAttributes(attribute.String("mcp.tool.name", spec.Name)))
@@ -181,15 +185,19 @@ func addTool[In, Out any](s *Server, server *mcp.Server, spec toolSpec, run func
 		info := req.Extra.TokenInfo
 		if info == nil || !slices.Contains(info.Scopes, spec.Scope) {
 			outcome = outcomeRefused
-			return nil, zero, refusalError("cette connexion n'a pas l'accès « " + spec.Scope + " » que demande l'outil")
+			return nil, zero, refusalError("cette connexion n'a pas l'accès « " + spec.Scope + " » que demande l'outil : pour l'accorder, retirer l'accès de l'application dans « Mon compte », rubrique Connexions, puis reconnecter l'application")
 		}
 		out, err := run(mcpCall{s: s, t: &toolbox{s: s}, connection: connectionOf(info)}, ctx, in)
 		if refusal, ok := errors.AsType[refusalError](err); ok {
 			outcome = outcomeRefused
 			return nil, zero, refusal
 		}
+		var res *mcp.CallToolResult
 		if err == nil {
-			out, err = maskNumbers(out)
+			withImage, ok := any(out).(imageResult)
+			if out, err = maskNumbers(out); err == nil && ok {
+				res, err = resultWithImage(out, withImage.image())
+			}
 		}
 		if err != nil {
 			outcome = failureCode(ctx)
@@ -201,8 +209,18 @@ func addTool[In, Out any](s *Server, server *mcp.Server, spec toolSpec, run func
 			}
 			return nil, zero, errMCPInternal
 		}
-		return nil, out, nil
+		return res, out, nil
 	})
+}
+
+// resultWithImage is out as text, then img: the SDK writes the text itself
+// only for a result that has no content of its own.
+func resultWithImage(out any, img *mcp.ImageContent) (*mcp.CallToolResult, error) {
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("encode tool result: %w", err)
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}, img}}, nil
 }
 
 // maskNumbers returns v with the phone numbers, IBANs and RIBs of its

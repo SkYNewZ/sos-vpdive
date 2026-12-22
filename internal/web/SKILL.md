@@ -17,7 +17,9 @@ les données du club. Les textes sont en français, les heures à Paris.
    adresse du demandeur.
 2. `comite_get_ticket` lit la demande entière : champs du formulaire, fil des messages,
    notes internes (que l'adhérent ne voit pas), autres demandes de la même adresse, et le
-   membre que cette adresse désigne, avec sa référence « ref ».
+   membre que cette adresse désigne, avec sa référence « ref ». Quand elle liste des
+   « captures », `comite_get_capture` montre l'image : souvent le message d'erreur ou le
+   panier que le texte ne décrit pas.
 3. Sans membre rapproché, `comite_find_member` cherche la personne par nom ou par adresse
    exacte ; elle couvre aussi la campagne d'adhésion (source « campagne ») pour un nouvel
    adhérent pas encore dans la liste des membres.
@@ -71,9 +73,10 @@ fédération dit si elle est valide. Les deux outils partagent 30 recherches par
 
 ## Ce qui ne sort pas
 
-Les numéros de téléphone et les IBAN sont masqués. Les captures d'écran des demandes, les
-fiches d'aide et les résumés produits par l'assistant de l'outil ne sont pas disponibles
-ici.
+Les numéros de téléphone et les IBAN sont masqués dans les textes, pas dans les captures
+d'écran. Un certificat médical reçu en capture n'a pas à être lu ni décrit : le signaler, le
+comité le supprime. Les fiches d'aide et les résumés produits par l'assistant de l'outil ne
+sont pas disponibles ici.
 
 ## Formats
 

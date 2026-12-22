@@ -241,9 +241,14 @@ robot's user agent. A foreign `Origin` on `/mcp` is refused.
 Every tool goes through `addTool`: scope check, a span and a log line that name
 the tool and nothing else, `MaskJSONNumbers` on the result. What may leave is
 the owner's decision. Names, amounts, request text, internal notes and email
-addresses leave; phone numbers and bank details are masked; screenshots, fiches
+addresses leave; phone numbers and bank details are masked in text; fiches
 and stored model output (`summary`, `suggested_category`, `kb_ids`) never leave.
-Do not add a tool that returns them, or one that calls a model. The assistant's
+Do not add a tool that returns them, or one that calls a model. Screenshots
+leave since December 2026, by `comite_get_capture` only: one JPEG per call,
+1568 px at most, 60 an hour per connection, unmasked because no pattern reads
+pixels. That tool needs the
+`captures` scope, which the consent screen describes; connections granted before
+it hold `read` alone and are refused until the member connects again. The assistant's
 three-person limit does not apply; the homonym rule does, for the per-person
 tools. The club-wide lists mirror `/adhesions`, `/anomalies` and an outing's
 page, which show a homonym's row with its flag. Tools reuse the
@@ -258,7 +263,7 @@ describes the committee's workflows with the existing tools and nothing else;
 missing from it. The rule below on descriptions binds the tools; the skill is
 the one place that lays out workflows. It holds no fiche or KB text.
 
-Tools are read-only (`scopeRead`). A write tool needs its own scope, a consent
+Tools are read-only (`scopeRead`, `scopeCaptures`). A write tool needs its own scope, a consent
 screen that says so, `readOnlyHint` false and an owner decision. Tool and field
 descriptions are all the client's model knows of the app:
 `TestMCPEveryToolIsDocumented` fails on a missing one. Describe behaviour;

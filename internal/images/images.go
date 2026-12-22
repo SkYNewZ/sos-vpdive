@@ -23,6 +23,9 @@ import (
 const (
 	MaxBytes  = 5 << 20
 	MaxPixels = 40_000_000
+	// maxSide bounds what scaling allocates, which grows with the longest
+	// side: a 1×40,000,000 image took 3.9 GB. It is also JPEG's own limit.
+	maxSide = 65_535
 )
 
 const (
@@ -92,17 +95,47 @@ func Avatar(data []byte) ([]byte, error) {
 	return encodeJPEG(upright(small, orientation(data)))
 }
 
+// ModelSide is the longest side of an image sent to a model: the long-edge
+// limit of Claude's standard vision tier, which may still scale it down.
+const ModelSide = 1568
+
+// ForModel returns a stored screenshot as a JPEG of ModelSide at most,
+// transparency on white.
+func ForModel(data []byte) ([]byte, error) {
+	decodeMu.Lock()
+	defer decodeMu.Unlock()
+	img, _, err := decodePixels(data)
+	if err != nil {
+		return nil, err
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if side := max(w, h); side > ModelSide {
+		w, h = max(1, w*ModelSide/side), max(1, h*ModelSide/side)
+	}
+	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(out, out.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
+	draw.CatmullRom.Scale(out, out.Bounds(), img, b, draw.Over, nil)
+	return encodeJPEG(out)
+}
+
 // decode checks data and decodes it. format is "png", "jpeg" or "webp".
 // The caller holds decodeMu.
 func decode(data []byte) (img image.Image, format string, err error) {
 	if len(data) > MaxBytes {
 		return nil, "", ErrTooBig
 	}
+	return decodePixels(data)
+}
+
+// decodePixels is decode without the limit on the file's size, for a stored
+// image: its fresh encoding may weigh more than the upload did.
+func decodePixels(data []byte) (img image.Image, format string, err error) {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || (format != "png" && format != "jpeg" && format != "webp") {
 		return nil, "", ErrNotImage
 	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > MaxPixels {
+	if cfg.Width <= 0 || cfg.Height <= 0 || max(cfg.Width, cfg.Height) > maxSide || int64(cfg.Width)*int64(cfg.Height) > MaxPixels {
 		return nil, "", ErrTooManyPixels
 	}
 	if img, _, err = image.Decode(bytes.NewReader(data)); err != nil {

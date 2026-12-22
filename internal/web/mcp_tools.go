@@ -28,7 +28,7 @@ Comment retrouver une personne. Les exports VPDive rattachent les lignes à un n
 
 Formats. Les dates sont au format JJ/MM/AAAA et les heures JJ/MM/AAAA HH:MM, à l'heure de Paris ; les dates passées en paramètre sont au format AAAA-MM-JJ. Les montants sont des textes en euros (« 25,00 € ») ; un solde de carnet négatif dans VPDive signifie qu'il reste du crédit. Les listes sont plafonnées : un champ « tronque » ou « has_more » signale une suite.
 
-Ce qui n'est pas renvoyé. Les numéros de téléphone et les IBAN sont remplacés par [téléphone] et [iban]. Les captures d'écran jointes aux demandes, les fiches d'aide et les résumés produits par l'assistant intégré de l'outil ne sont pas disponibles ici.`
+Ce qui n'est pas renvoyé. Les numéros de téléphone et les IBAN sont remplacés par [téléphone] et [iban]. Ce masquage ne vaut que pour le texte : une capture d'écran, lue par comite_get_capture, montre tout ce que l'adhérent y a laissé. Les fiches d'aide et les résumés produits par l'assistant intégré de l'outil ne sont pas disponibles ici.`
 
 // newMCPServer builds the server and its tools, once: nothing in it depends
 // on the request.

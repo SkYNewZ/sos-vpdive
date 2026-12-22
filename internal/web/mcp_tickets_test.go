@@ -1,13 +1,18 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -113,9 +118,9 @@ func TestMCPTicketByRef(t *testing.T) {
 	}
 }
 
-// The committee's notes come with the thread, flagged; the screenshots stay
-// behind, down to their existence.
-func TestMCPTicketIncludesInternalNotesAndNoCaptures(t *testing.T) {
+// The committee's notes come with the thread, flagged; the screenshots are
+// named where they were sent, and their images stay out.
+func TestMCPTicketIncludesInternalNotesAndCaptureIDs(t *testing.T) {
 	e, tok := mcpEnv(t)
 	session := e.session(t, tok.AccessToken)
 	cookie := e.login(t)
@@ -164,10 +169,13 @@ func TestMCPTicketIncludesInternalNotesAndNoCaptures(t *testing.T) {
 	assert.Equal(t, "Hugo Bernard", adherent["nom"])
 
 	all := mustJSON(t, got)
-	for _, absent := range []string{"capture", "png", "image/", "attachment", "object_key"} {
+	for _, absent := range []string{"png", "image/", "attachment", "object_key"} {
 		assert.NotContains(t, strings.ToLower(all), absent)
 	}
-	assert.Equal(t, 2, e.count(t, "attachments"), "both screenshots are in place, and none is mentioned")
+	d := e.detail(t, tk.ID)
+	assert.Equal(t, []any{float64(d.Captures[0].ID)}, got["captures"])
+	assert.Equal(t, []any{float64(d.Messages[2].Captures[0].ID)}, member["captures"])
+	assert.NotContains(t, reply, "captures")
 
 	stranger := e.submitTicket(t, "inconnue@example.org")
 	got, _ = callTool(t, session, "comite_get_ticket", map[string]any{"demande": stranger.Ref})
@@ -243,4 +251,84 @@ func TestMCPTicketStatsAddsArchivedMonths(t *testing.T) {
 		_, refusal := callTool(t, session, "comite_ticket_stats", args)
 		assert.Contains(t, refusal, "AAAA-MM")
 	}
+}
+
+func TestMCPCaptureIsAnImage(t *testing.T) {
+	e, tok := mcpEnv(t)
+	session := e.session(t, tok.AccessToken)
+	tk := e.submitTicket(t, "hugo.bernard@example.org", withCapture(t))
+	other := e.submitTicket(t, "lea.martin@example.org", withCapture(t))
+	id := e.detail(t, tk.ID).Captures[0].ID
+
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "comite_get_capture", Arguments: map[string]any{"demande": tk.Ref, "capture": id}})
+	require.NoError(t, err)
+	require.False(t, res.IsError)
+	require.Len(t, res.Content, 2)
+	want := mustJSON(t, map[string]any{"demande": tk.ID, "capture": id})
+	assert.JSONEq(t, want, mustJSON(t, res.StructuredContent))
+	assert.JSONEq(t, want, res.Content[0].(*mcp.TextContent).Text)
+	img := res.Content[1].(*mcp.ImageContent)
+	assert.Equal(t, "image/jpeg", img.MIMEType)
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(img.Data))
+	require.NoError(t, err)
+	assert.Equal(t, []int{4, 3}, []int{cfg.Width, cfg.Height})
+
+	_, refusal := callTool(t, session, "comite_get_capture", map[string]any{"demande": other.Ref, "capture": id})
+	assert.Contains(t, refusal, "aucune capture", "a capture is read through its own request")
+}
+
+// A connection granted when the consent screen said no screenshot leaves
+// keeps to that, across refreshes, until the member connects again.
+func TestMCPCaptureNeedsANewConsent(t *testing.T) {
+	e, base := newMCPEnv(t)
+	cookie, clientID := e.login(t), base+"/client.json"
+	tok := e.connect(t, cookie, clientID)
+	_, err := e.db.ExecContext(context.Background(), `UPDATE mcp_connections SET scope = 'read'`)
+	require.NoError(t, err)
+	tk := e.submitTicket(t, "hugo.bernard@example.org", withCapture(t))
+	args := map[string]any{"demande": tk.Ref, "capture": e.detail(t, tk.ID).Captures[0].ID}
+
+	rec, tok := e.token(t, refreshForm(clientID, tok.RefreshToken))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, scopeRead, tok.Scope)
+	session := e.session(t, tok.AccessToken)
+	_, refusal := callTool(t, session, "comite_get_capture", args)
+	assert.Contains(t, refusal, "reconnecter l'application")
+	_, refusal = callTool(t, session, "comite_get_ticket", map[string]any{"demande": tk.Ref})
+	assert.Empty(t, refusal, "the other tools still answer")
+	page := e.do(t, http.MethodGet, adminHost, connectionsPath, nil, withCookie(cookie)).Body.String()
+	assert.Contains(t, page, "Lecture seule, sans les captures")
+
+	_, refusal = callTool(t, e.session(t, e.connect(t, cookie, clientID).AccessToken), "comite_get_capture", args)
+	assert.Empty(t, refusal)
+}
+
+// Each image counts, a refused one included: the limit on requests does not
+// see the calls of a batch.
+func TestMCPCapturesAreCounted(t *testing.T) {
+	e, tok := mcpEnv(t)
+	session := e.session(t, tok.AccessToken)
+	tk := e.submitTicket(t, "hugo.bernard@example.org", withCapture(t))
+	args := map[string]any{"demande": tk.Ref, "capture": e.detail(t, tk.ID).Captures[0].ID}
+	_, refusal := callTool(t, session, "comite_get_capture", map[string]any{"demande": tk.Ref, "capture": 999})
+	require.Contains(t, refusal, "aucune capture")
+	for range mcpCaptureLimit - 1 {
+		_, refusal = callTool(t, session, "comite_get_capture", args)
+		require.Empty(t, refusal)
+	}
+	_, refusal = callTool(t, session, "comite_get_capture", args)
+	assert.Contains(t, refusal, "60 captures par heure")
+}
+
+// Storage may hold a capture accepted before images had a longest side.
+func TestMCPCaptureTooLongIsRefused(t *testing.T) {
+	e, tok := mcpEnv(t)
+	var sliver bytes.Buffer
+	require.NoError(t, png.Encode(&sliver, image.NewGray(image.Rect(0, 0, 1, 65_536))))
+	tk := e.submitTicket(t, "hugo.bernard@example.org", func(s *tickets.Submission) {
+		s.Captures = []tickets.Upload{{Data: sliver.Bytes(), MIME: "image/png"}}
+	})
+	_, refusal := callTool(t, e.session(t, tok.AccessToken), "comite_get_capture",
+		map[string]any{"demande": tk.Ref, "capture": e.detail(t, tk.ID).Captures[0].ID})
+	assert.Contains(t, refusal, "dimensions")
 }
