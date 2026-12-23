@@ -1,6 +1,7 @@
 <!--
-  Evaluation of the committee MCP server: ten read-only questions whose answers
-  were checked against the tools on 2026-11-18.
+  Evaluation of the committee's two assistants, in the app and over MCP: thirteen
+  read-only questions whose answers were checked against the tools on
+  2026-11-18, and on 2026-12-23 for the last three, which need the club's rules.
 
   Data: the synthetic fixtures of testdata/fixtures/ loaded through the import
   API (members_valid.xlsx, payments_valid.xlsx, vpaydive_valid.xlsx,
@@ -48,5 +49,17 @@
   <qa_pair>
     <question>La recherche d'adhérent « Martin » renvoie deux homonymes. À quelle date expire la licence de celle qui est inscrite pour la saison 2026 ? Réponds au format JJ/MM/AAAA.</question>
     <answer>31/12/2026</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Pour la carte 10 plongées de hugo.bernard@example.org, quel est le reste attendu d'après les tarifs du club, sans tenir compte du changement de prix ? Réponds par le montant en euros.</question>
+    <answer>258,00 €</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Combien un membre actif paie-t-il son produit de la saison s'il l'achète en février 2027 ? Réponds par le montant en euros.</question>
+    <answer>280 €</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Le club annule une sortie que certains ont payée en ligne et d'autres avec leur carte. Que faut-il faire en premier : supprimer la sortie dans VPDive ou rembourser les paiements en ligne ?</question>
+    <answer>Rembourser les paiements en ligne</answer>
   </qa_pair>
 </evaluation>

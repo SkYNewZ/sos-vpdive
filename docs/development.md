@@ -214,7 +214,7 @@ the OAuth 2.1 authorization server that protects it; off, every route of both
 answers 404. It serves tools only, over stateless Streamable HTTP with JSON
 answers, through `github.com/modelcontextprotocol/go-sdk`. It runs none of the
 app's model features: the client's model works on what the tools return.
-`docs/mcp-flux.svg` draws the sign-in. `docs/mcp-evaluation.xml` holds ten
+`docs/mcp-flux.svg` draws the sign-in. `docs/mcp-evaluation.xml` holds thirteen
 questions with checked answers on the fixtures, to ask an assistant after a
 change to the tools or their descriptions.
 
