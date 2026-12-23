@@ -17,7 +17,7 @@ L'adhésion se refait chaque saison, même si tu es déjà membre. Depuis l'accu
 5. Souscriptions : licence, formation, carte de plongées. Chaque ligne a son bouton « ajouter au panier », rien n'y va tout seul.
 6. Panier : le règlement, en ligne, avant de terminer.
 7. Préférences : affichage et communication.
-8. Validation : tu envoies ton dossier, nous le vérifions ensuite. Tant que cette page n'est pas franchie, ta campagne reste ouverte.
+8. Validation : tu envoies ton dossier, nous le vérifions ensuite, sous 48 à 72 h (nous sommes bénévoles). Tant que cette page n'est pas franchie, ta campagne reste ouverte.
 
 Pas encore de licence ? Ce n'est pas bloquant : choisis-la à l'étape 5. Tu ne plonges pas ? Il existe une adhésion « non plongeur » et une licence « aidant ».
 

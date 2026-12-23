@@ -8,7 +8,7 @@ liens_vpdive: [membres, campagne]
 
 ## Réponse adhérent
 
-Dans la campagne d'adhésion, on paie avant la validation du club : tu ajoutes tes souscriptions au panier, tu règles, puis tu termines la campagne. Nous validons ton dossier ensuite.
+Dans la campagne d'adhésion, on paie avant la validation du club : tu ajoutes tes souscriptions au panier, tu règles, puis tu termines la campagne. Nous validons ton dossier ensuite. Nous sommes bénévoles : compte 48 à 72 h.
 
 Si VPDive affiche « Le paiement sera possible après validation par un administrateur », ou si tu ne peux pas cocher l'adhésion ou la licence, ce n'est pas normal. Envoie ta demande avec une capture de ton panier.
 
