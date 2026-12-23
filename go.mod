@@ -5,9 +5,9 @@ go 1.27.1
 require (
 	github.com/dicebear/dicebear-go/v10 v10.7.0
 	github.com/dicebear/styles/v10 v10.6.0
-	github.com/getsentry/sentry-go v0.50.0
+	github.com/getsentry/sentry-go v0.50.1
 	github.com/getsentry/sentry-go/otel v0.50.0
-	github.com/getsentry/sentry-go/slog v0.50.0
+	github.com/getsentry/sentry-go/slog v0.50.1
 	github.com/google/jsonschema-go v0.4.3
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/modelcontextprotocol/go-sdk v1.9.0
