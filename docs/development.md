@@ -132,7 +132,8 @@ unmatched lines. Cancellation notices distinguish prepaid credit from real-money
 Roles alone never indicate a payment anomaly; some participants owe zero.
 Mollie handles online payments; preserve existing internal identifiers.
 
-`kb/tarification.md` is the pricing source, including active-member rules.
+`kb/tarification.md` is the only copy of the prices, active-member rules
+included; VPDive and the club's public Tarifs page are the truth it follows.
 Do not duplicate prices in prompts or code. Public tariff content takes priority
 over inconsistent upstream price plans. Calendar labels and muted colors live in
 `config/calendar.yaml`; ignore upstream colors and display unknown labels as
@@ -163,12 +164,12 @@ Never recalculate advice on page loads or backfill historical tickets.
 Failures, refusals or quotas must never prevent submitting a request. Members see
 authored fiche text only; generated summaries and assistant output stay committee-only.
 
-The assistant is off by default. Its tools are read-only; member-specific payment,
-outing, request and membership tools share a three-person limit. An opened outing
-can list all participants. Campaign-only identities have no request email;
-ambiguous identities must not expose payments or outings. `member_membership`
-counts toward the same person limit. Closed tickets refuse analysis in both UI
-and API before a provider call.
+The assistant is off by default. Its tools are read-only and come from the
+registry it shares with the MCP server (below). An opened outing can list all
+participants. Campaign-only identities have no request email; ambiguous
+identities must not expose payments or outings. Closed tickets refuse « Analyser »
+in both UI and API before a provider call; a question may still read one through
+`comite_get_ticket`.
 
 Conversation archives and provider context are encrypted in SQLite and owned by
 an account, retained for seven days from creation. List queries decrypt titles
@@ -182,12 +183,29 @@ must remove archives transactionally, including ticket retention; late response
 or title updates must never recreate removed rows. One SUMMARY title attempt
 uses the masked first question asynchronously, with a dated fallback and existing
 usage accounting. Never send the transcript to generate a title.
-Mask email, phone and bank patterns in input and each decoded tool-result string
-with `assistant.Mask`/`MaskJSON`; masking encoded JSON misses escaped boundaries.
+Mask phone and bank patterns in input and tool results with
+`assistant.MaskNumbers`/`MaskJSONNumbers`; masking encoded JSON misses escaped
+boundaries. Email addresses reach the model since December 2026 (owner decision):
+they are the handle a person is named by. Traces, titles and suggestions go
+through `assistant.Mask`/`MaskJSON`, which hide addresses too, a `ref` included.
 Render answers only through `assistant.Render`, neutralizing links and images.
-Never send screenshots or internal notes. Usage journals contain metadata, never
-conversation or request text; show monetary totals only when every call is priced.
-These limits are the assistant's; the MCP server has its own, below.
+Never send screenshots, nor a summary or advice the app's own models wrote.
+Usage journals contain metadata, never conversation or request text; show
+monetary totals only when every call is priced.
+
+## Tool Registry
+
+`internal/web/tools.go` holds the tools of both assistants. `defineTool` takes a
+spec, a step label and a body, and derives both schemas from the Go types; the
+in-app loop and the MCP server are built from the same slice. Add a tool there
+and both get it. `Only` keeps one to a surface: `read_fiche` in the app,
+`comite_get_capture` over MCP, both owner decisions. `TestToolParity` fails on
+any other difference of name, schema or description. Limits belong in the body,
+so that they hold on both sides; `toolCall.caller` keys the hourly ones.
+
+The club's rules live once, in `internal/web/rules.md`, composed at start with
+`kb/tarification.md` into the in-app prompt and the served skill (ADR 0004). A
+rule true on one side only goes in `assistant_prompt.go` or `SKILL.md`.
 
 ## MCP Server
 
@@ -238,21 +256,19 @@ assistant share its servers' addresses. `/mcp`,
 `refuseAIRobots`: clients call them from their servers, some under an AI
 robot's user agent. A foreign `Origin` on `/mcp` is refused.
 
-Every tool goes through `addTool`: scope check, a span and a log line that name
+Every MCP tool goes through `addMCPTool`: scope check, a span and a log line that name
 the tool and nothing else, `MaskJSONNumbers` on the result. What may leave is
 the owner's decision. Names, amounts, request text, internal notes and email
-addresses leave; phone numbers and bank details are masked in text; fiches
-and stored model output (`summary`, `suggested_category`, `kb_ids`) never leave.
+addresses leave; phone numbers and bank details are masked in text; fiches,
+pricing apart (ADR 0004), and stored model output (`summary`, `suggested_category`, `kb_ids`) never leave.
 Do not add a tool that returns them, or one that calls a model. Screenshots
 leave since December 2026, by `comite_get_capture` only: one JPEG per call,
 1568 px at most, 60 an hour per connection, unmasked because no pattern reads
 pixels. That tool needs the
 `captures` scope, which the consent screen describes; connections granted before
-it hold `read` alone and are refused until the member connects again. The assistant's
-three-person limit does not apply; the homonym rule does, for the per-person
-tools. The club-wide lists mirror `/adhesions`, `/anomalies` and an outing's
-page, which show a homonym's row with its flag. Tools reuse the
-assistant's bodies (`toolbox`). A person is named by a stateless handle, their
+it hold `read` alone and are refused until the member connects again. The homonym
+rule applies to the per-person tools. The club-wide lists mirror `/adhesions`, `/anomalies` and an outing's
+page, which show a homonym's row with its flag. A person is named by a stateless handle, their
 address or `campagne:` and their name hash, looked up again at each call.
 
 The server also serves one skill, `skill://sos-vpdive-comite/SKILL.md`, through
@@ -261,7 +277,7 @@ the beta Skills over MCP extension (`io.modelcontextprotocol/skills`, ADR 0003):
 describes the committee's workflows with the existing tools and nothing else;
 `TestMCPSkillNamesOnlyExistingTools` fails when a tool is added, renamed or
 missing from it. The rule below on descriptions binds the tools; the skill is
-the one place that lays out workflows. It holds no fiche or KB text.
+the one place that lays out workflows. Its only fiche is the pricing one.
 
 Tools are read-only (`scopeRead`, `scopeCaptures`). A write tool needs its own scope, a consent
 screen that says so, `readOnlyHint` false and an owner decision. Tool and field
