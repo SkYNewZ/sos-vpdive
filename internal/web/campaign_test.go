@@ -227,12 +227,12 @@ func TestRequestPageCampaignBlock(t *testing.T) {
 // of a person as the request block does, a homonym without detail.
 func TestToolMemberMembership(t *testing.T) {
 	e, tb := toolEnv(t)
-	tb.call(t, "find_member", `{"query":"Hugo Bernard"}`)
-	got, _ := tb.call(t, "member_membership", `{"ref":"m1"}`)
+	tb.call(t, "comite_find_member", `{"query":"Hugo Bernard"}`)
+	got, _ := tb.call(t, "comite_member_membership", `{"adherent":"hugo.bernard@example.org"}`)
 	assert.Equal(t, "aucun_import", got["etat"])
 
 	e.importCampaign(t)
-	got, step := tb.call(t, "member_membership", `{"ref":"m1"}`)
+	got, step := tb.call(t, "comite_member_membership", `{"adherent":"hugo.bernard@example.org"}`)
 	assert.Equal(t, "Campagne d'adhésion de Hugo Bernard lue", step)
 	assert.Equal(t, "ok", got["etat"])
 	assert.Equal(t, "21/10/2026 à 09:15", got["export_du"], "the export date is authoritative")
@@ -246,26 +246,22 @@ func TestToolMemberMembership(t *testing.T) {
 	}
 	assert.Equal(t, "Campagne d'adhésion", tb.sources[len(tb.sources)-1].Label)
 
-	tb.call(t, "find_member", `{"query":"Chloé Petit"}`)
-	got, _ = tb.call(t, "member_membership", `{"ref":"m2"}`)
+	tb.call(t, "comite_find_member", `{"query":"Chloé Petit"}`)
+	got, _ = tb.call(t, "comite_member_membership", `{"adherent":"chloe.petit@example.org"}`)
 	assert.Contains(t, mustJSON(t, got["lignes"]), `"validation":"Validé le 14/10/2026 à 18:32 par Hugo Bernard"`)
 
-	tb.call(t, "find_member", `{"query":"Noé Durand"}`)
-	got, _ = tb.call(t, "member_membership", `{"ref":"m3"}`)
+	tb.call(t, "comite_find_member", `{"query":"Noé Durand"}`)
+	got, _ = tb.call(t, "comite_member_membership", `{"adherent":"noe.durand@example.org"}`)
 	assert.Contains(t, mustJSON(t, got["lignes"]), `"etat":"Au panier"`)
 
-	tb.call(t, "find_member", `{"query":"Max Roux"}`)
-	got, _ = tb.call(t, "member_membership", `{"ref":"m4"}`)
-	assert.Contains(t, got["erreur"], "trois personnes", "the membership counts among the people read")
-
-	tb.read = nil
-	got, _ = tb.call(t, "member_membership", `{"ref":"m4"}`)
+	tb.call(t, "comite_find_member", `{"query":"Max Roux"}`)
+	got, _ = tb.call(t, "comite_member_membership", `{"adherent":"`+tb.c.People[3].Ref+`"}`)
 	roux := mustJSON(t, got["lignes"])
 	assert.Contains(t, roux, `"validation":"Validé, validation illisible"`)
 	assert.Contains(t, roux, `"a_verifier":"Adhésion réglée en espèces"`)
 
-	tb.call(t, "find_member", `{"query":"Léa Martin"}`)
-	got, _ = tb.call(t, "member_membership", `{"ref":"m5"}`)
+	tb.call(t, "comite_find_member", `{"query":"Léa Martin"}`)
+	got, _ = tb.call(t, "comite_member_membership", `{"adherent":"lea.martin@example.org"}`)
 	assert.Equal(t, "homonyme", got["etat"])
 	assert.Empty(t, got["lignes"], "no detail for a homonym")
 }
@@ -275,23 +271,24 @@ func TestToolMemberMembership(t *testing.T) {
 func TestToolFindMemberInTheCampaign(t *testing.T) {
 	e, tb := toolEnv(t)
 	e.importCampaign(t)
-	got, _ := tb.call(t, "find_member", `{"query":"Max Roux"}`)
+	got, _ := tb.call(t, "comite_find_member", `{"query":"Max Roux"}`)
 	assert.Equal(t, "exacte", got["correspondance"])
 	cands := got["candidats"].([]any)
 	require.Len(t, cands, 1)
 	roux := cands[0].(map[string]any)
-	assert.Equal(t, map[string]any{"ref": "m1", "nom": "Max Roux", "source": "campagne"}, roux)
+	assert.Contains(t, roux["ref"], campaignHandle)
+	assert.Equal(t, map[string]any{"ref": tb.c.People[0].Ref, "nom": "Max Roux", "source": "campagne"}, roux)
 	assert.Empty(t, tb.c.People[0].Email)
 
-	got, _ = tb.call(t, "find_member", `{"query":"roux"}`)
-	assert.Equal(t, "m1", got["candidats"].([]any)[0].(map[string]any)["ref"], "one ref per person")
+	got, _ = tb.call(t, "comite_find_member", `{"query":"roux"}`)
+	assert.Equal(t, roux["ref"], got["candidats"].([]any)[0].(map[string]any)["ref"], "one ref per person")
 
-	got, _ = tb.call(t, "find_member", `{"query":"Paul Inconnu"}`)
+	got, _ = tb.call(t, "comite_find_member", `{"query":"Paul Inconnu"}`)
 	cands = got["candidats"].([]any)
 	require.Len(t, cands, 1, "two campaign lines of one name: one candidate")
 	assert.Equal(t, true, cands[0].(map[string]any)["homonyme"])
 
-	got, _ = tb.call(t, "find_member", `{"query":"Hugo Bernard"}`)
+	got, _ = tb.call(t, "comite_find_member", `{"query":"Hugo Bernard"}`)
 	cands = got["candidats"].([]any)
 	require.Len(t, cands, 1, "a member's campaign line is not a second candidate")
 	assert.NotContains(t, cands[0], "source")
@@ -300,16 +297,17 @@ func TestToolFindMemberInTheCampaign(t *testing.T) {
 
 // Design 2026-10-20 « Assistant »: a tool that needs an address answers a
 // campaign-only person normally; an error would end the whole answer.
-func TestToolMemberRequestsOfACampaignPerson(t *testing.T) {
+func TestToolListTicketsOfACampaignPerson(t *testing.T) {
 	e, tb := toolEnv(t)
 	e.importCampaign(t)
-	tb.call(t, "find_member", `{"query":"Max Roux"}`)
-	got, _ := tb.call(t, "member_membership", `{"ref":"m1"}`)
+	e.submitTicket(t, "hugo.bernard@example.org")
+	tb.call(t, "comite_find_member", `{"query":"Max Roux"}`)
+	got, _ := tb.call(t, "comite_member_membership", `{"adherent":"`+tb.c.People[0].Ref+`"}`)
 	assert.Equal(t, "ok", got["etat"])
-	got, step := tb.call(t, "member_requests", `{"ref":"m1"}`)
-	assert.Equal(t, "pas d'adresse : personne connue par la campagne seulement", got["note"])
+	got, step := tb.call(t, "comite_list_tickets", `{"email":"`+tb.c.People[0].Ref+`"}`)
+	assert.Contains(t, got["note"], "sans adresse mail")
 	assert.Empty(t, got["demandes"])
-	assert.Equal(t, "Demandes de Max Roux : pas d'adresse", step)
+	assert.Equal(t, "Demandes de Max Roux lues : 0 sur 0", step)
 }
 
 // importCampaignSheet stores a campaign export built from rows under the
@@ -334,16 +332,16 @@ func TestToolCampaignHomonymReadsNoLines(t *testing.T) {
 	require.NoError(t, err)
 	e.importCampaignSheet(t, []any{"En cours", "Durand", "Noé", "", ""}, []any{"En cours", "Durand", "Noé", "", ""})
 
-	got, _ := tb.call(t, "find_member", `{"query":"Noé Durand"}`)
+	got, _ := tb.call(t, "comite_find_member", `{"query":"Noé Durand"}`)
 	assert.Equal(t, true, got["candidats"].([]any)[0].(map[string]any)["homonyme"])
-	got, _ = tb.call(t, "member_payments", `{"ref":"m1","du":"2020-01-01"}`)
+	got, _ = tb.call(t, "comite_member_payments", `{"adherent":"`+tb.c.People[0].Ref+`","du":"2020-01-01"}`)
 	for _, k := range []string{"etat", "etat_mollie", "etat_cartes"} {
 		assert.Equal(t, "ambigu", got[k], k)
 	}
 	for _, k := range []string{"soldes", "lignes", "mollie", "cartes"} {
 		assert.Empty(t, got[k], k)
 	}
-	got, _ = tb.call(t, "member_outings", `{"ref":"m1","du":"2020-01-01"}`)
+	got, _ = tb.call(t, "comite_member_outings", `{"adherent":"`+tb.c.People[0].Ref+`","du":"2020-01-01"}`)
 	assert.Equal(t, "ambigu", got["etat"])
 	assert.Empty(t, got["sorties"])
 
@@ -372,10 +370,10 @@ func TestToolFindMemberCampaignHidesPartialMembers(t *testing.T) {
 	require.NoError(t, e.deps.Members.Import(context.Background(), exp))
 	e.importCampaignSheet(t, []any{"En cours", "Nouveau", "Nicolas", "", ""})
 
-	got, _ := tb.call(t, "find_member", `{"query":"Nicolas Nouveau"}`)
+	got, _ := tb.call(t, "comite_find_member", `{"query":"Nicolas Nouveau"}`)
 	assert.Equal(t, "exacte", got["correspondance"])
 	cands := got["candidats"].([]any)
 	require.Len(t, cands, 1, mustJSON(t, cands))
-	assert.Equal(t, map[string]any{"ref": "m1", "nom": "Nicolas Nouveau", "source": "campagne"}, cands[0])
+	assert.Equal(t, map[string]any{"ref": tb.c.People[0].Ref, "nom": "Nicolas Nouveau", "source": "campagne"}, cands[0])
 	assert.Len(t, tb.c.People, 1, "the partial members never reach the conversation")
 }

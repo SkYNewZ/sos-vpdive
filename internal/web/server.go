@@ -17,6 +17,8 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/SkYNewZ/sos-vpdive/internal/admins"
 	"github.com/SkYNewZ/sos-vpdive/internal/assistant"
 	"github.com/SkYNewZ/sos-vpdive/internal/calendar"
@@ -32,7 +34,6 @@ import (
 	"github.com/SkYNewZ/sos-vpdive/internal/secure"
 	"github.com/SkYNewZ/sos-vpdive/internal/suggest"
 	"github.com/SkYNewZ/sos-vpdive/internal/tickets"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Deps are the server's collaborators.
@@ -100,6 +101,7 @@ type Server struct {
 	titleJobs       sync.WaitGroup
 
 	grants    *oauthGrants // OAuth consents and codes of the MCP server
+	tools     []tool       // what both assistants may read
 	mcpServer *mcp.Server  // nil when MCP_ENABLED is off
 	oauthHTTP *http.Client // fetches client id documents
 
@@ -162,6 +164,9 @@ func New(d Deps) (*Server, error) {
 	s.licences = d.Licences
 	if c := ffessm.New(d.Config.FFESSM); c != nil && s.licences == nil {
 		s.licences = c
+	}
+	if s.tools, err = s.newTools(); err != nil {
+		return nil, fmt.Errorf("tools: %w", err)
 	}
 	if a := d.Config.Assistant; a != nil {
 		s.assistant = assistant.NewClient(a)

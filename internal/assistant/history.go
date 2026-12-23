@@ -21,7 +21,6 @@ type transcript struct {
 }
 type providerContext struct {
 	History []Message `json:"history"`
-	Emails  []string  `json:"emails"`
 }
 
 func (s *Store) encode(c Conversation) ([]byte, []byte, error) {
@@ -29,7 +28,7 @@ func (s *Store) encode(c Conversation) ([]byte, []byte, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("encode transcript: %w", err)
 	}
-	model, err := json.Marshal(providerContext{c.History, c.Emails})
+	model, err := json.Marshal(providerContext{c.History})
 	if err != nil {
 		return nil, nil, fmt.Errorf("encode context: %w", err)
 	}
@@ -90,7 +89,7 @@ func (s *Store) read(ctx context.Context, account, id string, resume bool) (Conv
 		if err = json.Unmarshal(plain, &p); err != nil {
 			return Conversation{}, errors.New("invalid conversation context")
 		}
-		c.History, c.Emails = p.History, p.Emails
+		c.History = p.History
 	}
 	return c, nil
 }

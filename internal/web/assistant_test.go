@@ -98,7 +98,7 @@ func TestAssistantRoutesAreGuarded(t *testing.T) {
 
 func TestAssistantAnswersWithTools(t *testing.T) {
 	stub := &streamStub{replies: []string{
-		sseTool(t, "find_member", `{"query":"Hugo Bernard"}`),
+		sseTool(t, "comite_find_member", `{"query":"Hugo Bernard"}`),
 		sseText(t, "### Adhérent\n\n", "Hugo Bernard est **membre**."),
 	}}
 	e, cookie := assistantEnv(t, stub, 50)
@@ -127,10 +127,9 @@ func TestAssistantAnswersWithTools(t *testing.T) {
 	calls := stub.calls()
 	require.Len(t, calls, 2)
 	for _, body := range calls {
-		assert.NotContains(t, body, "hugo.bernard@", "the model never does")
 		assert.NotContains(t, body, "06 12 34 56 78")
 	}
-	assert.Contains(t, calls[0], "[email 1]")
+	assert.Contains(t, calls[0], "hugo.bernard@example.org", "the address the model searches by")
 
 	status, page := e.page(t, cookie, "/assistant/"+id)
 	require.Equal(t, http.StatusOK, status)
@@ -402,7 +401,7 @@ func TestAssistantFromARequest(t *testing.T) {
 	assert.Equal(t, question, ev.of("start")[0]["question"], "the live bubble reads as the reloaded one")
 	first := stub.calls()[0]
 	assert.Contains(t, first, `\u003cdemande\u003e\n{\"reference\":`, "the frame, its brackets escaped by JSON")
-	assert.Contains(t, first, `\"adherent\":{\"ref\":\"m1\",\"nom\":\"Hugo Bernard\"`)
+	assert.Contains(t, first, `\"adherent\":{\"ref\":\"hugo.bernard@example.org\",\"nom\":\"Hugo Bernard\"`)
 	page := e.openTicket(t, cookie, hugo.ID).body
 	assert.Contains(t, page, "Voir l'analyse")
 	assert.Contains(t, page, "<h3>Adhérent</h3>")
@@ -416,8 +415,8 @@ func TestAssistantFromARequest(t *testing.T) {
 }
 
 // Re-review: the requester's name, seasons and licence come from the
-// members import, free text that may hold an address or a number: they
-// reach the provider masked, as find_member's do.
+// members import, free text that may hold a number: they reach the provider
+// masked, as comite_find_member's do.
 func TestAssistantMasksTheRequesterAsImported(t *testing.T) {
 	stub := &streamStub{replies: []string{sseText(t, "Analyse.")}}
 	e := newTestEnv(t, withAssistant(t, stub, 50))
@@ -433,9 +432,8 @@ func TestAssistantMasksTheRequesterAsImported(t *testing.T) {
 	require.Len(t, ev.of("done"), 1)
 	body := stub.calls()[0]
 	assert.Contains(t, body, `\"nom\":\"Hugo Bernard [téléphone]\"`)
-	assert.Contains(t, body, `\"saisons\":\"2026, voir [email 1]\"`)
+	assert.Contains(t, body, `\"saisons\":\"2026, voir hugo.perso@example.org\"`)
 	assert.NotContains(t, body, "56 78")
-	assert.NotContains(t, body, "hugo.perso@")
 }
 
 func TestAssistantLogoutPreservesPrivateHistory(t *testing.T) {
@@ -652,7 +650,7 @@ func TestAssistantSpansCarryNoContent(t *testing.T) {
 	rec := tracetest.NewSpanRecorder()
 	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)))
 	t.Cleanup(func() { otel.SetTracerProvider(noop.NewTracerProvider()) })
-	stub := &streamStub{replies: []string{sseTool(t, "find_member", `{"query":"Hugo Bernard"}`), sseText(t, "Hugo.")}}
+	stub := &streamStub{replies: []string{sseTool(t, "comite_find_member", `{"query":"Hugo Bernard"}`), sseText(t, "Hugo.")}}
 	e, cookie := assistantEnv(t, stub, 50)
 	e.ask(t, cookie, url.Values{"text": {"Hugo Bernard a un souci."}})
 	names := map[string]bool{}
@@ -689,11 +687,11 @@ type replayScenario struct {
 	follows bool     // continues the previous scenario's conversation
 	replies []string // the model's turns, scripted
 	steps   []string // the tools run, as the resolver sees them
-	people  []string // the conversation's people by ref (m1, m2…), by address
+	people  []string // the conversation's people, by address
 }
 
 // The spec's replay: invented scenarios scripted through the stub. Each runs
-// the expected tools, lets no address, phone number or IBAN reach the
+// the expected tools, lets no phone number or IBAN reach the
 // provider (a line break before one included), and binds its refs to the
 // expected people.
 func TestAssistantReplay(t *testing.T) {
@@ -706,40 +704,40 @@ func TestAssistantReplay(t *testing.T) {
 	scenarios := []replayScenario{{
 		name: "pasted member message",
 		text: "Bonjour Alice,\nHugo Bernard m'écrit :\n« Mon carnet affiche 0 € alors que j'ai payé.\nhugo.bernard@example.org\n06 12 34 56 78\nFR76 3000 6000 0112 3456 7890 189 »",
-		replies: []string{sseTool(t, "find_member", `{"query":"[email 1]"}`), sseTool(t, "member_payments", `{"ref":"m1"}`),
-			sseText(t, "### Adhérent\n\nm1.")},
-		steps:  []string{"Recherche « [email 1] » : 1 candidat", "Paiements de Hugo Bernard lus"},
+		replies: []string{sseTool(t, "comite_find_member", `{"query":"hugo.bernard@example.org"}`), sseTool(t, "comite_member_payments", `{"adherent":"hugo.bernard@example.org"}`),
+			sseText(t, "### Adhérent\n\nHugo Bernard.")},
+		steps:  []string{"Recherche « hugo.bernard@example.org » : 1 candidat", "Paiements de Hugo Bernard lus"},
 		people: []string{"hugo.bernard@example.org"},
 	}, {
 		name:    "question about one person",
 		text:    "Chloé Petit est-elle inscrite à des sorties ?",
-		replies: []string{sseTool(t, "find_member", `{"query":"Chloé Petit"}`), sseTool(t, "member_outings", `{"ref":"m1"}`), sseText(t, "Non.")},
+		replies: []string{sseTool(t, "comite_find_member", `{"query":"Chloé Petit"}`), sseTool(t, "comite_member_outings", `{"adherent":"chloe.petit@example.org"}`), sseText(t, "Non.")},
 		steps:   []string{"Recherche « Chloé Petit » : 1 candidat", "Sorties de Chloé Petit lues"},
 		people:  []string{"chloe.petit@example.org"},
 	}, {
 		name:    "homonyms",
 		text:    "Léa Martin dit que son paiement n'apparaît pas.",
-		replies: []string{sseTool(t, "find_member", `{"query":"Léa Martin"}`), sseText(t, "Deux homonymes : m1 ou m2 ?")},
+		replies: []string{sseTool(t, "comite_find_member", `{"query":"Léa Martin"}`), sseText(t, "Deux homonymes : laquelle ?")},
 		steps:   []string{"Recherche « Léa Martin » : 2 candidats"},
 		people:  martins,
 	}, {
 		name:    "follow-up",
-		text:    "Je parle de m2 (Léa Martin).",
+		text:    "Je parle de lea.martin@example.org (Léa Martin).",
 		follows: true,
-		replies: []string{sseTool(t, "member_payments", `{"ref":"m2"}`), sseText(t, "Rien à signaler.")},
+		replies: []string{sseTool(t, "comite_member_payments", `{"adherent":"lea.martin@example.org"}`), sseText(t, "Rien à signaler.")},
 		steps:   []string{"Paiements de Léa Martin lus"},
 		people:  martins,
 	}, {
 		name: "outing question",
 		text: "Qui n'a pas encore réglé la sortie Cap Garonne ?",
-		replies: []string{sseTool(t, "find_outings", `{"du":"2026-09-01","au":"2026-09-30","texte":"garonne"}`),
-			sseTool(t, "outing", `{"id":"evt-cap"}`), sseText(t, "Voici les inscrits.")},
+		replies: []string{sseTool(t, "comite_find_outings", `{"du":"2026-09-01","au":"2026-09-30","texte":"garonne"}`),
+			sseTool(t, "comite_get_outing", `{"id":"evt-cap"}`), sseText(t, "Voici les inscrits.")},
 		steps: []string{"Recherche des sorties du 01/09/2026 : 1 sortie", "Sortie « Sortie Cap Garonne » lue"},
 	}, {
 		name:    "unknown sender",
 		text:    "Message de zoe.inconnue@example.org :\nJe n'arrive pas à m'inscrire.\n+33 6 98 76 54 32",
-		replies: []string{sseTool(t, "find_member", `{"query":"[email 1]"}`), sseText(t, "Expéditeur inconnu : demande-lui son nom.")},
-		steps:   []string{"Recherche « [email 1] » : 0 candidats"},
+		replies: []string{sseTool(t, "comite_find_member", `{"query":"zoe.inconnue@example.org"}`), sseText(t, "Expéditeur inconnu : demande-lui son nom.")},
+		steps:   []string{"Recherche « zoe.inconnue@example.org » : 0 candidats"},
 	}}
 	var id string
 	for _, sc := range scenarios {
@@ -762,7 +760,6 @@ func TestAssistantReplay(t *testing.T) {
 		bodies := stub.calls()[before:]
 		assert.Len(t, bodies, len(sc.replies), sc.name)
 		for _, b := range bodies {
-			assert.NotContains(t, b, "@", sc.name)
 			for _, leak := range []string{"12 34 56 78", "98 76 54 32", "FR76", "0112 3456"} {
 				assert.NotContains(t, b, leak, sc.name)
 			}
@@ -770,8 +767,8 @@ func TestAssistantReplay(t *testing.T) {
 		c, ok := e.srv.convs.Find(t.Context(), "alice", id)
 		require.NoError(t, ok, sc.name)
 		var people []string
-		for i, p := range c.People {
-			assert.Equal(t, "m"+itoa(int64(i+1)), p.Ref, sc.name)
+		for _, p := range c.People {
+			assert.Equal(t, p.Email, p.Ref, sc.name)
 			people = append(people, p.Email)
 		}
 		assert.Equal(t, sc.people, people, sc.name)

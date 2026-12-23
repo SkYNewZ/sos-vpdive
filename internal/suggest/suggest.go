@@ -211,7 +211,7 @@ func traceResult(span trace.Span, model string, prices config.Prices, res Result
 	u := assistant.Usage{Input: res.InputTokens, Output: res.OutputTokens}
 	telemetry.SetLLMUsage(span, model, telemetry.Usage{Input: u.Input, Output: u.Output}, u.CostMicro(prices))
 	if res.Summary != "" {
-		summary, _ := assistant.Mask(res.Summary, nil)
+		summary := assistant.Mask(res.Summary)
 		telemetry.SetLLMOutput(span, summary)
 	}
 }

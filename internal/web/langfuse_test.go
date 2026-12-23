@@ -55,7 +55,7 @@ func TestLangfuseAssistantTraceIsMasked(t *testing.T) {
 	mem := langfuseSpans(t)
 	// A tool name the model made up comes back in the tool's result: the
 	// witness then sits in a tool result and in the history the next call sends.
-	stub := &streamStub{replies: []string{sseTool(t, "find_member", `{"query":"Hugo Bernard"}`),
+	stub := &streamStub{replies: []string{sseTool(t, "comite_find_member", `{"query":"Hugo Bernard"}`),
 		sseTool(t, langfuseMail, `{}`), sseText(t, "Hugo a payé.")}}
 	e, cookie := assistantEnv(t, stub, 50)
 	e.ask(t, cookie, url.Values{"text": {"Hugo Bernard écrit de " + langfuseMail + ", " + langfusePhone + ", IBAN " + langfuseIBAN}})
@@ -96,7 +96,7 @@ func TestLangfuseAssistantTraceIsMasked(t *testing.T) {
 	tool := langfuseAttrs(byName["assistant.tool"][0])
 	assert.Equal(t, "tool", tool["langfuse.observation.type"])
 	assert.JSONEq(t, `{"query":"Hugo Bernard"}`, tool["langfuse.observation.input"])
-	assert.Contains(t, tool["langfuse.observation.output"], "Bernard")
+	assert.Contains(t, tool["langfuse.observation.output"], `"ref":"[email 1]","nom":"Hugo Bernard"`, "a member's handle is their address")
 	assert.Contains(t, langfuseAttrs(byName["assistant.tool"][1])["langfuse.observation.output"], "outil inconnu : [email 1]")
 	assert.Contains(t, gen["langfuse.observation.input"], `"name":"[email 1]"`, "the made-up name in the history")
 }

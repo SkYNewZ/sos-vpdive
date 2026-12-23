@@ -24,9 +24,10 @@ func TestAssistantSystem(t *testing.T) {
 	for _, rule := range []string{"<saisie_resolveur>", "```brouillon", "je ne sais pas", "ce n'est jamais l'expéditeur",
 		"demande au résolveur qui l'a écrit", "nom_saisi", "« hors période », pas absente", "periode_lue",
 		"ne suppose jamais qu'il a été écrit aujourd'hui", "deposee_le", "couvre aussi ses invités",
-		"reste dans soldes à 0,00 €", "Cite le solde VPDive exactement", "pose le reste attendu", "lance find_outings sur ce jour",
+		"reste dans soldes à 0,00 €", "Cite le solde VPDive exactement", "pose le reste attendu", "lance comite_find_outings sur ce jour",
 		"action manuelle d'un membre du comité", "totaux_partiels", "repartie", "inhabituel", "cartes de plongées",
-		"### Constat", "### Écart et cause probable", "### À faire dans VPDive", "omets ce titre", "double débit", "celle du conjoint", "tarif carnet gardé sur une carte vide"} {
+		"### Constat", "### Écart et cause probable", "### À faire dans VPDive", "omets ce titre", "double débit", "celle du conjoint", "tarif carnet gardé sur une carte vide",
+		"captures d'écran : tu ne peux pas les ouvrir"} {
 		assert.Contains(t, sys, rule)
 	}
 	for _, gone := range []string{"Ne convertis jamais un solde", "n'additionne ni ne soustrais", "range la date du message",
@@ -58,7 +59,7 @@ func TestAssistantSystemBans(t *testing.T) {
 		"pas celle du message collé", "se retrouvent dans les données de l'adhérent, sur toute la période lue et pas seulement autour d'aujourd'hui",
 		"Donne la date retrouvée avec la ligne qui la porte",
 		"Le résolveur sait quand il a reçu le message", "sans en déduire le jour où le message a été écrit",
-		"Tant que l'adhérent n'est pas identifié, ces mots restent entre guillemets", "se cherche quand même avec find_outings",
+		"Tant que l'adhérent n'est pas identifié, ces mots restent entre guillemets", "se cherche quand même avec comite_find_outings",
 		"le résolveur agit sur ce que VPDive montre aujourd'hui", "ne range pas cet ordre dans « Ce qui manque »",
 		"Un seul candidat : c'est l'adhérent, sans commentaire", "servent seulement à départager des candidats",
 	} {
@@ -89,8 +90,7 @@ func TestQuestionText(t *testing.T) {
 	assert.Contains(t, first, "- Liste des membres : reçu le 02/09/2026")
 	assert.Contains(t, first, "- Paiements VPDive : aucun import")
 	assert.Contains(t, first, "- Campagne d'adhésion : aucun import")
-	assert.Contains(t, first, "<saisie_resolveur>\n\"Hugo ([email 1], [téléphone]) a un souci.\"\n</saisie_resolveur>")
-	assert.NotContains(t, first, "@")
+	assert.Contains(t, first, "<saisie_resolveur>\n\"Hugo (hugo.bernard@example.org, [téléphone]) a un souci.\"\n</saisie_resolveur>")
 
 	c.Exchanges = []assistant.Exchange{{Question: "Q"}}
 	next, err := e.srv.questionText(ctx, c, "Et ses paiements ?", nil)
@@ -124,12 +124,10 @@ func TestQuestionTextFromARequest(t *testing.T) {
 	assert.Contains(t, text, `"reference":"`+hugo.Ref+`"`)
 	assert.Contains(t, text, `"nom_saisi":"Léa Martin"`, "the name typed on the form, whoever it names")
 	assert.Contains(t, text, `"deposee_le":"02/09/2026 à 12:00"`, "the date its « demain » or « hier » are read from")
-	assert.Contains(t, text, `"adherent":{"ref":"m1","nom":"Hugo Bernard","saisons":"`, "the requester as find_member describes a member")
+	assert.Contains(t, text, `"adherent":{"ref":"hugo.bernard@example.org","nom":"Hugo Bernard","saisons":"`, "the requester as comite_find_member describes a member")
 	assert.Contains(t, text, `"licence":"`)
 	assert.Contains(t, text, `,"identification":"par l'adresse de la demande"}`)
 	assert.NotContains(t, text, `"homonyme":false`, "a field the model would repeat as « pas d'homonyme »")
-	assert.Contains(t, text, "[email 1]")
-	assert.NotContains(t, text, "@")
 	assert.True(t, strings.HasSuffix(text, "Analyse cette demande."))
 	require.Len(t, c.People, 1)
 	assert.Equal(t, "hugo.bernard@example.org", c.People[0].Email)
@@ -156,7 +154,6 @@ func TestQuestionTextFromAnUnknownAddress(t *testing.T) {
 	assert.Contains(t, text, `"nom_saisi":"Léa Martin"`)
 	assert.Contains(t, text, `"adherent":{"identification":"adresse de la demande absente de la liste des membres"}`)
 	assert.Empty(t, c.People, "nobody is identified by the typed name")
-	assert.NotContains(t, text, "@")
 }
 
 // The text is masked before it is JSON-encoded: encoded, a newline or an
@@ -170,13 +167,12 @@ func TestQuestionTextMasksBeforeEncoding(t *testing.T) {
 	pasted := "De : Jean <jean@example.org>\n06 12 34 56 78\nfr76 3000 6000 0112 3456 7890 189"
 	text, err := e.srv.questionText(ctx, c, pasted, nil)
 	require.NoError(t, err)
-	for _, leaked := range []string{"@", "06 12", "3000 6000"} {
+	for _, leaked := range []string{"06 12", "3000 6000"} {
 		assert.NotContains(t, text, leaked)
 	}
-	for _, masked := range []string{"[email 1]", "[téléphone]", "[iban]"} {
+	for _, masked := range []string{"jean@example.org", "[téléphone]", "[iban]"} {
 		assert.Contains(t, text, masked)
 	}
-	assert.Equal(t, []string{"jean@example.org"}, c.Emails, "the address is the one written, no escape stuck to it")
 
 	sender := e.submitTicket(t, "hugo.bernard@example.org", func(s *tickets.Submission) {
 		s.Description = "Contacte-moi :\nperso@example.org\n06 98 76 54 32"
@@ -186,11 +182,9 @@ func TestQuestionTextMasksBeforeEncoding(t *testing.T) {
 	c = &assistant.Conversation{}
 	text, err = e.srv.questionText(ctx, c, "", d)
 	require.NoError(t, err)
-	assert.NotContains(t, text, "@")
 	assert.NotContains(t, text, "06 98")
-	assert.Contains(t, text, "[email 1]")
 	assert.Contains(t, text, "[téléphone]")
-	assert.Equal(t, []string{"perso@example.org"}, c.Emails)
+	assert.Contains(t, text, "perso@example.org")
 }
 
 // periode_lue is the window a tool call read; periode_du and periode_au of
@@ -198,7 +192,7 @@ func TestQuestionTextMasksBeforeEncoding(t *testing.T) {
 // read again, over a wider window, a card bought before the export starts.
 func TestAssistantSystemPeriods(t *testing.T) {
 	sys := assistantSystem(&kb.Base{})
-	for _, rule := range []string{"periode_lue est la fenêtre qu'un appel de member_payments ou member_outings vient de lire",
+	for _, rule := range []string{"periode_lue est la fenêtre qu'un appel de comite_member_payments ou comite_member_outings vient de lire",
 		"periode_du et periode_au d'un import bornent tout ce que l'export contient",
 		"hors de periode_lue mais dans la période de l'export est « hors période », pas absente",
 		"Compare aussi chaque date citée par le message à la période de l'export, dès ta première réponse et même avant d'identifier l'adhérent",

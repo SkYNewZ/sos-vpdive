@@ -45,8 +45,7 @@ func saved(t *testing.T, s *Store, account string, ticket int64) Conversation {
 	msg, err := UserText("Contexte privé")
 	require.NoError(t, err)
 	c.History = []Message{msg}
-	c.People = []Person{{Ref: "m1", Name: "Personne synthétique", Email: "private@example.org"}}
-	c.Emails = []string{"private@example.org"}
+	c.People = []Person{{Ref: "private@example.org", Name: "Personne synthétique", Email: "private@example.org"}}
 	c, err = s.Finish(t.Context(), c)
 	require.NoError(t, err)
 	return c
@@ -69,7 +68,6 @@ func TestHistoryEncryptedAndSurvivesReopen(t *testing.T) {
 	next, err := reopened.Begin(t.Context(), "new-session", "alice", c.ID, 0, nop)
 	require.NoError(t, err)
 	assert.Equal(t, c.History, next.History)
-	assert.Equal(t, c.Emails, next.Emails)
 	_, err = reopened.Find(t.Context(), "bob", c.ID)
 	require.ErrorIs(t, err, ErrNotFound)
 	_, err = reopened.Begin(t.Context(), "s2", "bob", c.ID, 0, nop)

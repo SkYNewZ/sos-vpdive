@@ -1,13 +1,11 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
-	"strconv"
 	"strings"
 	"time"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/SkYNewZ/sos-vpdive/internal/assistant"
 	"github.com/SkYNewZ/sos-vpdive/internal/calendar"
@@ -18,84 +16,82 @@ import (
 	"github.com/SkYNewZ/sos-vpdive/internal/secure"
 )
 
-// mcpInstructions is all a client's model knows of the app before its first
-// call: what the data is, where it comes from and how the tools chain.
-const mcpInstructions = `Outil de support d'un club de plongée associatif. Les adhérents y déposent des demandes (problème de paiement, de carnet de plongées, d'inscription à une sortie, d'adhésion, de compte) ; le comité bénévole les traite. Ce serveur donne au comité un accès en lecture seule à ces demandes et aux données du club : aucun outil ne modifie quoi que ce soit.
+// memberTools are the tools that read one person.
+func (s *Server) memberTools(add func(tool, error)) {
+	add(defineTool(s, toolSpec{Name: "comite_find_member", Title: "Chercher un adhérent", Scope: scopeRead,
+		Description: "Cherche une personne dans la liste des membres importée de VPDive, par nom, prénom ou les deux (ordre libre, accents et casse ignorés), ou par adresse mail exacte. Cherche aussi dans la campagne d'adhésion les personnes que la liste des membres ne connaît pas encore, marquées source « campagne » : un nouvel adhérent avant le prochain import des membres. Renvoie au plus 10 candidats ; une correspondance exacte masque les correspondances partielles. Chaque candidat porte une référence « ref » à passer au champ « adherent » des outils comite_member_* : l'adresse mail d'un membre, ou une référence « campagne:… » pour une personne sans adresse. « homonyme » signale un nom porté par plusieurs personnes, dont les paiements, les sorties et l'adhésion ne sont pas lisibles."}, func(_ toolCall, in findMemberIn, out findMemberResult) string {
+		return "Recherche « " + strings.TrimSpace(in.Query) + " » : " + plural(len(out.Candidats), "candidat", "candidats")
+	}, toolCall.findMember))
 
-D'où viennent les données. Le club gère ses adhérents, ses sorties et ses paiements dans VPDive, un logiciel tiers. L'outil n'en reçoit que des exports, importés régulièrement : liste des membres, paiements VPDive, encaissements Mollie (paiements en ligne), calendrier des sorties, cartes de plongées (carnets) et campagne d'adhésion. Chaque résultat porte l'état de l'import dont il vient : date de réception, période couverte, et « perime » quand l'import a dépassé son âge maximal. Une donnée absente d'un import n'est pas une donnée inexistante : elle peut être plus récente que l'export, ou hors de sa période. comite_import_status donne la fraîcheur de tous les imports. Les demandes, elles, sont à jour en permanence.
+	add(defineTool(s, toolSpec{Name: "comite_member_payments", Title: "Paiements d'un adhérent", Scope: scopeRead,
+		Description: "Paiements d'une personne dans les trois exports qui en parlent. « lignes » : ses lignes de l'export des paiements VPDive sur la période (par défaut les 120 derniers jours), 100 au plus, plus tous ses achats de carte et de formation quelle que soit la date. « soldes » : ses soldes de carnet et de formation. « mollie » : ses encaissements en ligne sur la période, avec pour chacun ce que VPDive en dit (« solde_dans_vpdive »). « cartes » : chacune de ses cartes de plongées avec tout son historique (plongées débitées ou recréditées, changements de prix, commentaires), quelle que soit la période. Chaque source a son état : « ok », « vide » (aucune ligne), « hors_liste » (personne absente de la liste des membres), « ambigu » (homonyme : rien n'est lu), « purge » (données effacées 90 jours après le dernier import) ou « aucun_import »."}, func(c toolCall, _ memberPeriodIn, _ paymentsResult) string {
+		return "Paiements de " + c.t.who + " lus"
+	}, toolCall.memberPayments))
 
-Comment retrouver une personne. Les exports VPDive rattachent les lignes à un nom, pas à un identifiant. comite_find_member cherche une personne et renvoie pour chacune une référence « ref » ; les outils comite_member_* la prennent dans leur champ « adherent ». L'adresse mail d'une demande est une référence valide quand elle correspond à un membre. Un nom porté par plusieurs personnes est un homonyme : ses paiements, ses sorties et son adhésion ne sont pas lisibles, parce qu'on ne peut pas dire à qui les lignes appartiennent.
+	add(defineTool(s, toolSpec{Name: "comite_member_outings", Title: "Sorties d'un adhérent", Scope: scopeRead,
+		Description: "Sorties du calendrier VPDive où la personne figure, des 90 derniers jours à toutes celles à venir par défaut, 50 au plus. Pour chaque sortie : son inscription (inscrit, liste d'attente, non inscrit), le nombre de places, ses rôles, l'état de son panier, ses désinscriptions, les lignes de paiement VPDive et Mollie rattachées à la sortie, et des « signaux » : les incohérences repérées entre l'inscription et les paiements. « etat » vaut « ok », « vide », « hors_liste », « ambigu » (homonyme) ou « aucun_calendrier »."}, func(c toolCall, _ memberPeriodIn, _ outingsResult) string {
+		return "Sorties de " + c.t.who + " lues"
+	}, toolCall.memberOutings))
 
-Formats. Les dates sont au format JJ/MM/AAAA et les heures JJ/MM/AAAA HH:MM, à l'heure de Paris ; les dates passées en paramètre sont au format AAAA-MM-JJ. Les montants sont des textes en euros (« 25,00 € ») ; un solde de carnet négatif dans VPDive signifie qu'il reste du crédit. Les listes sont plafonnées : un champ « tronque » ou « has_more » signale une suite.
+	add(defineTool(s, toolSpec{Name: "comite_member_membership", Title: "Adhésion d'un adhérent", Scope: scopeRead,
+		Description: "Lignes de la personne dans la campagne d'adhésion VPDive de la saison. Statut « En cours » : dossier pas encore validé par le club, ce qui bloque le paiement de la saison ; « Validé » : dossier validé, avec la date et l'auteur de la validation. Chaque entrée d'adhésion et de licence a un état : « Réglé » est payé, « Au panier » est ajouté au panier sans paiement ; le moyen et la date ne sont connus que pour un paiement saisi à la main ou passé par VPayDive. La date de l'export (« export_du ») fait foi : un paiement ou une validation plus récents n'y figurent pas. « etat » vaut « homonyme » pour un nom porté par plusieurs personnes, sans détail. La ligne « licence » dit si la licence a été payée dans VPDive ; pour savoir si elle est valide à la fédération, c'est comite_member_licence."}, func(c toolCall, _ memberIn, _ membershipResult) string {
+		return "Campagne d'adhésion de " + c.t.who + " lue"
+	}, toolCall.memberMembership))
+}
 
-Ce qui n'est pas renvoyé. Les numéros de téléphone et les IBAN sont remplacés par [téléphone] et [iban]. Ce masquage ne vaut que pour le texte : une capture d'écran, lue par comite_get_capture, montre tout ce que l'adhérent y a laissé. Les fiches d'aide et les résumés produits par l'assistant intégré de l'outil ne sont pas disponibles ici.`
+// clubTools are the tools that read the calendar, the work lists and the imports.
+func (s *Server) clubTools(add func(tool, error)) {
+	add(defineTool(s, toolSpec{Name: "comite_find_outings", Title: "Chercher des sorties", Scope: scopeRead,
+		Description: "Sorties du calendrier VPDive entre deux dates incluses (62 jours au plus), filtrées par un mot du titre quand « texte » est donné, 50 au plus. Pour chacune : identifiant, titre, date, catégorie, activité, annulation, nombre d'inscrits et de personnes en liste d'attente (invités compris). L'identifiant se passe à comite_get_outing."}, func(c toolCall, in findOutingsIn, out eventsResult) string {
+		return "Recherche des sorties du " + c.s.isoDate(in.Du) + " : " + plural(len(out.Sorties), "sortie", "sorties")
+	}, toolCall.findOutings))
 
-// newMCPServer builds the server and its tools, once: nothing in it depends
-// on the request.
-func (s *Server) newMCPServer() (*mcp.Server, error) {
-	sk, err := loadSkill()
+	add(defineTool(s, toolSpec{Name: "comite_get_outing", Title: "Lire une sortie", Scope: scopeRead,
+		Description: "Une sortie du calendrier par son identifiant (champ « id » de comite_find_outings ou de comite_member_outings) : chaque participant avec son inscription, ses rôles et l'état de son panier, puis les désinscriptions avec leur date et leur auteur. « homonyme » signale un participant dont le nom est porté par plusieurs membres."}, func(_ toolCall, _ getOutingIn, out outingResult) string {
+		return "Sortie « " + out.Sortie.Titre + " » lue"
+	}, toolCall.getOuting))
+
+	add(defineTool(s, toolSpec{Name: "comite_list_cancellations", Title: "Sorties annulées à régulariser", Scope: scopeRead,
+		Description: "Sorties annulées dont des lignes payées attendent encore d'être supprimées dans VPDive : pour chacune, le nombre de payeurs et de lignes, le total à recréditer sur les carnets et le total payé en argent. C'est la liste de travail du trésorier après une annulation ; une sortie en sort quand ses lignes ont été régularisées dans VPDive et qu'un nouvel export a été importé."}, func(toolCall, noInput, cancellationsResult) string {
+		return "Sorties annulées lues"
+	}, toolCall.listCancellations))
+
+	add(defineTool(s, toolSpec{Name: "comite_list_memberships", Title: "Suivi des adhésions", Scope: scopeRead,
+		Description: "Toutes les personnes de la campagne d'adhésion VPDive de la saison, triées par nom, rangées en trois sections : « a-valider » (adhésion et licence réglées, dossier pas encore validé dans VPDive), « valides » (dossier validé ; « impaye » signale une adhésion ou une licence non réglée) et « incomplets » (une seule des deux réglée, ou au panier sans paiement). « section » limite la liste à l'une d'elles. « invites » compte les personnes sans adhésion ni licence, absentes de la liste. Pagination par « limit » (100 par défaut et au plus) et « offset » ; « total » compte les personnes de la sélection."}, func(_ toolCall, _ listMembershipsIn, out membershipsResult) string {
+		return "Suivi des adhésions : " + plural(len(out.Personnes), "personne lue", "personnes lues")
+	}, toolCall.listMemberships))
+
+	add(defineTool(s, toolSpec{Name: "comite_list_anomalies", Title: "Paiements à vérifier", Scope: scopeRead,
+		Description: "Lignes de paiement que le trésorier doit regarder, de la plus ancienne à la plus récente : celles que Mollie a encaissées et que VPDive ne compte pas comme soldées, et les paiements partiels de l'export VPDive. Pour chacune : la personne quand la liste des membres permet de l'identifier, la date, le produit, la prestation, le montant. 100 lignes au plus : « tronque » signale une suite, à lire sur la page « Paiements à vérifier » du site du comité ; « resume » les compte toutes. « masquees » compte les lignes que le comité a déjà écartées à la main ; elles ne sont pas listées."}, func(_ toolCall, _ noInput, out anomaliesResult) string {
+		return "Paiements à vérifier : " + plural(len(out.AVerifier), "ligne lue", "lignes lues")
+	}, toolCall.listAnomalies))
+
+	add(defineTool(s, toolSpec{Name: "comite_import_status", Title: "État des imports", Scope: scopeRead,
+		Description: "Date et heure actuelles (« maintenant »), et état de chacun des six imports de VPDive (liste des membres, paiements, encaissements Mollie, calendrier, cartes de plongées, campagne d'adhésion) : date du dernier import, auteur (un compte du comité, ou « script » pour l'import automatique), période couverte, nombre de lignes, âge maximal avant rappel et « perime » quand il est dépassé. « passages » liste les 10 derniers passages des 30 derniers jours, réussis ou non, avec leur résultat : « imported » (données remplacées), « unchanged » (fichier identique au précédent), « refused » (fichier refusé par l'outil) ou « failed » (le script n'a pas pu lire VPDive ou envoyer le fichier)."}, func(toolCall, noInput, importsResult) string {
+		return "État des imports lu"
+	}, toolCall.importStatus))
+}
+
+// licenceTools are the tools that read the federation's register.
+func (s *Server) licenceTools(add func(tool, error)) {
+	add(defineTool(s, toolSpec{Name: "comite_member_licence", Title: "Licence FFESSM d'une personne", Scope: scopeRead,
+		Description: "Statut de la licence d'une personne dans le registre de la fédération (FFESSM), interrogé en direct : « valide », « non valide », « introuvable » ou « plusieurs » (plusieurs licences correspondent), avec le dernier jour de validité. Donne soit « adherent » (la recherche se fait par l'adresse mail du membre, puis ne garde que les licences à son nom), soit « numero » (un numéro de licence sous la forme A-13-634166), jamais les deux. Une adresse inconnue du registre répond « introuvable » : la personne peut avoir pris sa licence sous une autre adresse. À ne pas confondre avec la ligne « licence » de comite_member_membership, qui dit si la licence a été payée dans VPDive. 30 recherches par heure au plus, avec comite_search_licences."}, func(c toolCall, in memberLicenceIn, _ licenceJSON) string {
+		return "Licence FFESSM de " + cmp.Or(c.t.who, "licence "+in.Numero) + " lue"
+	}, toolCall.memberLicence))
+
+	add(defineTool(s, toolSpec{Name: "comite_search_licences", Title: "Chercher dans le registre FFESSM", Scope: scopeRead,
+		Description: "Cherche des licenciés dans le registre de la fédération (FFESSM), interrogé en direct, par nom et prénom (dans un ordre ou l'autre), numéro de licence ou adresse mail complète : 3 caractères au moins, 10 résultats au plus. Le registre couvre tous les clubs et compte beaucoup d'homonymes : le club de chaque résultat aide à les distinguer. Renvoie le numéro, le nom, le club, le dernier jour de validité et si la licence est valide aujourd'hui ; ni date de naissance ni coordonnées. 30 recherches par heure au plus, avec comite_member_licence."}, func(_ toolCall, in searchLicencesIn, out licenceSearchResult) string {
+		return "Registre FFESSM, « " + strings.TrimSpace(in.Query) + " » : " + plural(len(out.Resultats), "licencié", "licenciés")
+	}, toolCall.searchLicences))
+}
+
+// isoDate rewrites a YYYY-MM-DD date a tool has already checked.
+func (s *Server) isoDate(day string) string {
+	t, err := time.ParseInLocation(time.DateOnly, day, s.paris)
 	if err != nil {
-		return nil, err
+		return day
 	}
-	caps := &mcp.ServerCapabilities{}
-	caps.AddExtension(skillsExtension, map[string]any{})
-	server := mcp.NewServer(&mcp.Implementation{Name: "sos-vpdive-comite", Title: "Support du club, côté comité", Version: "1"},
-		&mcp.ServerOptions{Instructions: mcpInstructions, Capabilities: caps})
-	if err := addSkill(server, sk); err != nil {
-		return nil, err
-	}
-
-	addTool(s, server, toolSpec{Name: "comite_find_member", Title: "Chercher un adhérent", Scope: scopeRead,
-		Description: "Cherche une personne dans la liste des membres importée de VPDive, par nom, prénom ou les deux (ordre libre, accents et casse ignorés), ou par adresse mail exacte. Cherche aussi dans la campagne d'adhésion les personnes que la liste des membres ne connaît pas encore, marquées source « campagne » : un nouvel adhérent avant le prochain import des membres. Renvoie au plus 10 candidats ; une correspondance exacte masque les correspondances partielles. Chaque candidat porte une référence « ref » à passer au champ « adherent » des outils comite_member_* : l'adresse mail d'un membre, ou une référence « campagne:… » pour une personne sans adresse. « homonyme » signale un nom porté par plusieurs personnes, dont les paiements, les sorties et l'adhésion ne sont pas lisibles.",
-	}, mcpCall.findMember)
-
-	addTool(s, server, toolSpec{Name: "comite_member_payments", Title: "Paiements d'un adhérent", Scope: scopeRead,
-		Description: "Paiements d'une personne dans les trois exports qui en parlent. « lignes » : ses lignes de l'export des paiements VPDive sur la période (par défaut les 120 derniers jours), 100 au plus, plus tous ses achats de carte et de formation quelle que soit la date. « soldes » : ses soldes de carnet et de formation. « mollie » : ses encaissements en ligne sur la période, avec pour chacun ce que VPDive en dit (« solde_dans_vpdive »). « cartes » : chacune de ses cartes de plongées avec tout son historique (plongées débitées ou recréditées, changements de prix, commentaires), quelle que soit la période. Chaque source a son état : « ok », « vide » (aucune ligne), « hors_liste » (personne absente de la liste des membres), « ambigu » (homonyme : rien n'est lu), « purge » (données effacées 90 jours après le dernier import) ou « aucun_import ».",
-	}, mcpCall.memberPayments)
-
-	addTool(s, server, toolSpec{Name: "comite_member_outings", Title: "Sorties d'un adhérent", Scope: scopeRead,
-		Description: "Sorties du calendrier VPDive où la personne figure, des 90 derniers jours à toutes celles à venir par défaut, 50 au plus. Pour chaque sortie : son inscription (inscrit, liste d'attente, non inscrit), le nombre de places, ses rôles, l'état de son panier, ses désinscriptions, les lignes de paiement VPDive et Mollie rattachées à la sortie, et des « signaux » : les incohérences repérées entre l'inscription et les paiements. « etat » vaut « ok », « vide », « hors_liste », « ambigu » (homonyme) ou « aucun_calendrier ».",
-	}, mcpCall.memberOutings)
-
-	addTool(s, server, toolSpec{Name: "comite_member_membership", Title: "Adhésion d'un adhérent", Scope: scopeRead,
-		Description: "Lignes de la personne dans la campagne d'adhésion VPDive de la saison. Statut « En cours » : dossier pas encore validé par le club, ce qui bloque le paiement de la saison ; « Validé » : dossier validé, avec la date et l'auteur de la validation. Chaque entrée d'adhésion et de licence a un état : « Réglé » est payé, « Au panier » est ajouté au panier sans paiement ; le moyen et la date ne sont connus que pour un paiement saisi à la main ou passé par VPayDive. La date de l'export (« export_du ») fait foi : un paiement ou une validation plus récents n'y figurent pas. « etat » vaut « homonyme » pour un nom porté par plusieurs personnes, sans détail. La ligne « licence » dit si la licence a été payée dans VPDive ; pour savoir si elle est valide à la fédération, c'est comite_member_licence.",
-	}, mcpCall.memberMembership)
-
-	addTool(s, server, toolSpec{Name: "comite_find_outings", Title: "Chercher des sorties", Scope: scopeRead,
-		Description: "Sorties du calendrier VPDive entre deux dates incluses (62 jours au plus), filtrées par un mot du titre quand « texte » est donné, 50 au plus. Pour chacune : identifiant, titre, date, catégorie, activité, annulation, nombre d'inscrits et de personnes en liste d'attente (invités compris). L'identifiant se passe à comite_get_outing.",
-	}, mcpCall.findOutings)
-
-	addTool(s, server, toolSpec{Name: "comite_get_outing", Title: "Lire une sortie", Scope: scopeRead,
-		Description: "Une sortie du calendrier par son identifiant (champ « id » de comite_find_outings ou de comite_member_outings) : chaque participant avec son inscription, ses rôles et l'état de son panier, puis les désinscriptions avec leur date et leur auteur. « homonyme » signale un participant dont le nom est porté par plusieurs membres.",
-	}, mcpCall.getOuting)
-
-	addTool(s, server, toolSpec{Name: "comite_list_cancellations", Title: "Sorties annulées à régulariser", Scope: scopeRead,
-		Description: "Sorties annulées dont des lignes payées attendent encore d'être supprimées dans VPDive : pour chacune, le nombre de payeurs et de lignes, le total à recréditer sur les carnets et le total payé en argent. C'est la liste de travail du trésorier après une annulation ; une sortie en sort quand ses lignes ont été régularisées dans VPDive et qu'un nouvel export a été importé.",
-	}, mcpCall.listCancellations)
-
-	addTool(s, server, toolSpec{Name: "comite_list_memberships", Title: "Suivi des adhésions", Scope: scopeRead,
-		Description: "Toutes les personnes de la campagne d'adhésion VPDive de la saison, triées par nom, rangées en trois sections : « a-valider » (adhésion et licence réglées, dossier pas encore validé dans VPDive), « valides » (dossier validé ; « impaye » signale une adhésion ou une licence non réglée) et « incomplets » (une seule des deux réglée, ou au panier sans paiement). « section » limite la liste à l'une d'elles. « invites » compte les personnes sans adhésion ni licence, absentes de la liste. Pagination par « limit » (200 par défaut, 500 au plus) et « offset » ; « total » compte les personnes de la sélection.",
-	}, mcpCall.listMemberships)
-
-	addTool(s, server, toolSpec{Name: "comite_list_anomalies", Title: "Paiements à vérifier", Scope: scopeRead,
-		Description: "Lignes de paiement que le trésorier doit regarder, de la plus ancienne à la plus récente : celles que Mollie a encaissées et que VPDive ne compte pas comme soldées, et les paiements partiels de l'export VPDive. Pour chacune : la personne quand la liste des membres permet de l'identifier, la date, le produit, la prestation, le montant. « masquees » compte les lignes que le comité a déjà écartées à la main ; elles ne sont pas listées.",
-	}, mcpCall.listAnomalies)
-
-	addTool(s, server, toolSpec{Name: "comite_import_status", Title: "État des imports", Scope: scopeRead,
-		Description: "État de chacun des six imports de VPDive (liste des membres, paiements, encaissements Mollie, calendrier, cartes de plongées, campagne d'adhésion) : date du dernier import, auteur (un compte du comité, ou « script » pour l'import automatique), période couverte, nombre de lignes, âge maximal avant rappel et « perime » quand il est dépassé. « passages » liste les 10 derniers passages des 30 derniers jours, réussis ou non, avec leur résultat : « imported » (données remplacées), « unchanged » (fichier identique au précédent), « refused » (fichier refusé par l'outil) ou « failed » (le script n'a pas pu lire VPDive ou envoyer le fichier).",
-	}, mcpCall.importStatus)
-
-	s.addTicketTools(server)
-	if s.licences != nil {
-		addTool(s, server, toolSpec{Name: "comite_member_licence", Title: "Licence FFESSM d'une personne", Scope: scopeRead,
-			Description: "Statut de la licence d'une personne dans le registre de la fédération (FFESSM), interrogé en direct : « valide », « non valide », « introuvable » ou « plusieurs » (plusieurs licences correspondent), avec le dernier jour de validité. Donne soit « adherent » (la recherche se fait par l'adresse mail du membre, puis ne garde que les licences à son nom), soit « numero » (un numéro de licence sous la forme A-13-634166), jamais les deux. Une adresse inconnue du registre répond « introuvable » : la personne peut avoir pris sa licence sous une autre adresse. À ne pas confondre avec la ligne « licence » de comite_member_membership, qui dit si la licence a été payée dans VPDive. 30 recherches par heure au plus par connexion, avec comite_search_licences.",
-		}, mcpCall.memberLicence)
-
-		addTool(s, server, toolSpec{Name: "comite_search_licences", Title: "Chercher dans le registre FFESSM", Scope: scopeRead,
-			Description: "Cherche des licenciés dans le registre de la fédération (FFESSM), interrogé en direct, par nom et prénom (dans un ordre ou l'autre), numéro de licence ou adresse mail complète : 3 caractères au moins, 10 résultats au plus. Le registre couvre tous les clubs et compte beaucoup d'homonymes : le club de chaque résultat aide à les distinguer. Renvoie le numéro, le nom, le club, le dernier jour de validité et si la licence est valide aujourd'hui ; ni date de naissance ni coordonnées. 30 recherches par heure au plus par connexion, avec comite_member_licence.",
-		}, mcpCall.searchLicences)
-	}
-	return server, nil
+	return s.formatDate(t)
 }
 
 // --- members
@@ -104,7 +100,7 @@ type findMemberIn struct {
 	Query string `json:"query" jsonschema:"Nom, prénom ou les deux, dans un ordre ou l'autre, accents et casse ignorés ; ou l'adresse mail complète d'un adhérent."`
 }
 
-func (c mcpCall) findMember(ctx context.Context, in findMemberIn) (findMemberResult, error) {
+func (c toolCall) findMember(ctx context.Context, in findMemberIn) (findMemberResult, error) {
 	query, email := strings.TrimSpace(in.Query), ""
 	if query == "" {
 		return findMemberResult{}, refusalError("query attendu : un nom, un prénom ou une adresse mail")
@@ -115,7 +111,7 @@ func (c mcpCall) findMember(ctx context.Context, in findMemberIn) (findMemberRes
 			return findMemberResult{}, refusalError("adresse mail invalide : elle ne doit pas contenir d'espace")
 		}
 	}
-	return c.t.candidates(ctx, query, email, personHandle)
+	return c.t.candidates(ctx, query, email)
 }
 
 type memberIn struct {
@@ -129,7 +125,7 @@ type memberPeriodIn struct {
 }
 
 // memberPeriod reads the person and the window of a member tool.
-func (c mcpCall) memberPeriod(ctx context.Context, in memberPeriodIn, back int) (assistant.Person, time.Time, time.Time, error) {
+func (c toolCall) memberPeriod(ctx context.Context, in memberPeriodIn, back int) (assistant.Person, time.Time, time.Time, error) {
 	p, err := c.person(ctx, in.Adherent)
 	if err != nil {
 		return assistant.Person{}, time.Time{}, time.Time{}, err
@@ -141,7 +137,7 @@ func (c mcpCall) memberPeriod(ctx context.Context, in memberPeriodIn, back int) 
 	return p, from, to, nil
 }
 
-func (c mcpCall) memberPayments(ctx context.Context, in memberPeriodIn) (paymentsResult, error) {
+func (c toolCall) memberPayments(ctx context.Context, in memberPeriodIn) (paymentsResult, error) {
 	p, from, to, err := c.memberPeriod(ctx, in, paymentsBack)
 	if err != nil {
 		return paymentsResult{}, err
@@ -149,7 +145,7 @@ func (c mcpCall) memberPayments(ctx context.Context, in memberPeriodIn) (payment
 	return c.t.payments(ctx, p, from, to)
 }
 
-func (c mcpCall) memberOutings(ctx context.Context, in memberPeriodIn) (outingsResult, error) {
+func (c toolCall) memberOutings(ctx context.Context, in memberPeriodIn) (outingsResult, error) {
 	p, from, to, err := c.memberPeriod(ctx, in, outingsBack)
 	if err != nil {
 		return outingsResult{}, err
@@ -157,7 +153,7 @@ func (c mcpCall) memberOutings(ctx context.Context, in memberPeriodIn) (outingsR
 	return c.t.outings(ctx, p, from, to)
 }
 
-func (c mcpCall) memberMembership(ctx context.Context, in memberIn) (membershipResult, error) {
+func (c toolCall) memberMembership(ctx context.Context, in memberIn) (membershipResult, error) {
 	p, err := c.person(ctx, in.Adherent)
 	if err != nil {
 		return membershipResult{}, err
@@ -169,13 +165,13 @@ func (c mcpCall) memberMembership(ctx context.Context, in memberIn) (membershipR
 
 // registerAllowed counts one more lookup of the connection in the register,
 // which the club's own account pays for.
-func (c mcpCall) registerAllowed(ctx context.Context) error {
-	ok, err := c.s.limiter.allow(ctx, "mcp-licence:"+strconv.FormatInt(c.connection, 10), mcpLicenceLimit, time.Hour)
+func (c toolCall) registerAllowed(ctx context.Context) error {
+	ok, err := c.s.limiter.allow(ctx, "licence:"+c.caller, mcpLicenceLimit, time.Hour)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return refusalError("30 recherches par heure au plus dans le registre de la FFESSM pour cette connexion : réessaie plus tard")
+		return refusalError("30 recherches par heure au plus dans le registre de la FFESSM : réessaie plus tard")
 	}
 	return nil
 }
@@ -185,7 +181,7 @@ type memberLicenceIn struct {
 	Numero   string `json:"numero,omitempty"   jsonschema:"Numéro de licence FFESSM, sous la forme A-13-634166. À donner seul, sans adherent."`
 }
 
-func (c mcpCall) memberLicence(ctx context.Context, in memberLicenceIn) (licenceJSON, error) {
+func (c toolCall) memberLicence(ctx context.Context, in memberLicenceIn) (licenceJSON, error) {
 	in.Adherent, in.Numero = strings.TrimSpace(in.Adherent), strings.TrimSpace(in.Numero)
 	if (in.Adherent == "") == (in.Numero == "") {
 		return licenceJSON{}, refusalError("adherent ou numero attendu, un seul des deux")
@@ -229,7 +225,7 @@ type licenceSearchResult struct {
 	Resultats []licenceFound `json:"resultats" jsonschema:"Licenciés trouvés, 10 au plus ; vide quand le registre ne connaît personne."`
 }
 
-func (c mcpCall) searchLicences(ctx context.Context, in searchLicencesIn) (licenceSearchResult, error) {
+func (c toolCall) searchLicences(ctx context.Context, in searchLicencesIn) (licenceSearchResult, error) {
 	query := strings.TrimSpace(in.Query)
 	if query == "" {
 		return licenceSearchResult{}, refusalError("query attendu : un nom, un numéro de licence ou une adresse mail")
@@ -246,6 +242,7 @@ func (c mcpCall) searchLicences(ctx context.Context, in searchLicencesIn) (licen
 	case err != nil:
 		return licenceSearchResult{}, refusalError("le registre de la FFESSM ne répond pas : réessaie dans un moment")
 	}
+	c.t.addSource(registerSource)
 	out := licenceSearchResult{Resultats: make([]licenceFound, 0, len(rows))}
 	for _, r := range rows {
 		out.Resultats = append(out.Resultats, licenceFound{Numero: r.Number, Nom: r.Name, Club: r.Club,
@@ -262,10 +259,10 @@ type findOutingsIn struct {
 	Texte string `json:"texte,omitempty" jsonschema:"Mot ou début de mot du titre de la sortie, accents et casse ignorés. Sans valeur : toutes les sorties de la période."`
 }
 
-func (c mcpCall) findOutings(ctx context.Context, in findOutingsIn) (eventsResult, error) {
-	from, to, problem := c.s.outingsPeriod(in.Du, in.Au)
-	if problem != nil {
-		return eventsResult{}, refusalError(problem.Erreur)
+func (c toolCall) findOutings(ctx context.Context, in findOutingsIn) (eventsResult, error) {
+	from, to, err := c.s.outingsPeriod(in.Du, in.Au)
+	if err != nil {
+		return eventsResult{}, err
 	}
 	return c.t.events(ctx, from, to, in.Texte)
 }
@@ -274,7 +271,7 @@ type getOutingIn struct {
 	ID string `json:"id" jsonschema:"Identifiant de la sortie : le champ « id » d'un résultat de comite_find_outings ou de comite_member_outings."`
 }
 
-func (c mcpCall) getOuting(ctx context.Context, in getOutingIn) (outingResult, error) {
+func (c toolCall) getOuting(ctx context.Context, in getOutingIn) (outingResult, error) {
 	out, err := c.t.outingByID(ctx, strings.TrimSpace(in.ID))
 	if errors.Is(err, calendar.ErrNotFound) {
 		return outingResult{}, refusalError("sortie inconnue : cherche-la avec comite_find_outings")
@@ -284,7 +281,7 @@ func (c mcpCall) getOuting(ctx context.Context, in getOutingIn) (outingResult, e
 
 type noInput struct{}
 
-func (c mcpCall) listCancellations(ctx context.Context, _ noInput) (cancellationsResult, error) {
+func (c toolCall) listCancellations(ctx context.Context, _ noInput) (cancellationsResult, error) {
 	return c.t.cancelled(ctx)
 }
 
@@ -292,7 +289,7 @@ func (c mcpCall) listCancellations(ctx context.Context, _ noInput) (cancellation
 
 type listMembershipsIn struct {
 	Section string `json:"section,omitempty" jsonschema:"Limite la liste à une section : a-valider, valides ou incomplets. Sans valeur : les trois."`
-	Limit   int    `json:"limit,omitempty"   jsonschema:"Nombre de personnes renvoyées : 200 par défaut, 500 au plus."`
+	Limit   int    `json:"limit,omitempty"   jsonschema:"Nombre de personnes renvoyées : 100 par défaut et au plus."`
 	Offset  int    `json:"offset,omitempty"  jsonschema:"Nombre de personnes à sauter depuis le début de la sélection : 0 par défaut."`
 }
 
@@ -315,18 +312,15 @@ type membershipsResult struct {
 	Invites   int                  `json:"invites"         jsonschema:"Personnes de la campagne sans adhésion ni licence : absentes des trois sections."`
 }
 
-// Page sizes of comite_list_memberships.
-const (
-	membershipsPage    = 200
-	membershipsPageMax = 500
-)
+// membershipsPage is the most people a page of comite_list_memberships holds.
+const membershipsPage = 100
 
-func (c mcpCall) listMemberships(ctx context.Context, in listMembershipsIn) (membershipsResult, error) {
+func (c toolCall) listMemberships(ctx context.Context, in listMembershipsIn) (membershipsResult, error) {
 	d, err := c.s.memberships(ctx)
 	if err != nil {
 		return membershipsResult{}, err
 	}
-	out := membershipsResult{Import: c.s.stateOf(d.Import, d.Imported), Etat: blockState[payments.BlockLines], Invites: d.Invited, Personnes: []campaignPersonJSON{}}
+	out := membershipsResult{Import: c.t.importSource(imports.Campaign, c.s.stateOf(d.Import, d.Imported)), Etat: blockState[payments.BlockLines], Invites: d.Invited, Personnes: []campaignPersonJSON{}}
 	switch {
 	case !d.Imported:
 		out.Etat = blockState[payments.BlockNoLines]
@@ -349,7 +343,7 @@ func (c mcpCall) listMemberships(ctx context.Context, in listMembershipsIn) (mem
 	if in.Section != "" && !known {
 		return membershipsResult{}, refusalError("section inconnue : a-valider, valides ou incomplets")
 	}
-	limit, offset, problem := pageOf(in.Limit, in.Offset, membershipsPage, membershipsPageMax)
+	limit, offset, problem := pageOf(in.Limit, in.Offset, membershipsPage, membershipsPage)
 	if problem != nil {
 		return membershipsResult{}, problem
 	}
@@ -357,6 +351,7 @@ func (c mcpCall) listMemberships(ctx context.Context, in listMembershipsIn) (mem
 	if shown, more := pageSlice(all, limit, offset); len(shown) > 0 {
 		out.Personnes, out.HasMore = shown, more
 	}
+	c.t.addSource(assistant.Source{Label: "Suivi des adhésions", Link: "/adhesions"})
 	return out, nil
 }
 
@@ -382,8 +377,9 @@ func pageOf(limit, offset, def, maximum int) (int, int, error) {
 
 // pageSlice is the slice of all a page request shows, and whether more follows.
 func pageSlice[T any](all []T, limit, offset int) ([]T, bool) {
-	shown := all[min(offset, len(all)):min(offset+limit, len(all))]
-	return shown, offset+len(shown) < len(all)
+	rest := all[min(offset, len(all)):]
+	shown := rest[:min(limit, len(rest))]
+	return shown, len(shown) < len(rest)
 }
 
 // --- payments to check
@@ -400,11 +396,12 @@ type anomalyJSON struct {
 }
 
 type anomaliesResult struct {
-	ImportVPDive importState   `json:"import_vpdive"    jsonschema:"État de l'import des paiements VPDive, d'où viennent les paiements partiels."`
-	ImportMollie importState   `json:"import_mollie"    jsonschema:"État de l'import des encaissements Mollie, d'où viennent les lignes non soldées."`
-	Resume       string        `json:"resume,omitempty" jsonschema:"Décompte des lignes à vérifier par signal, en une phrase ; absent quand il n'y en a aucune."`
-	AVerifier    []anomalyJSON `json:"a_verifier"       jsonschema:"Lignes à vérifier, de la plus ancienne à la plus récente."`
-	Masquees     int           `json:"masquees"         jsonschema:"Nombre de lignes que le comité a écartées à la main : elles ne sont pas listées."`
+	ImportVPDive importState   `json:"import_vpdive"     jsonschema:"État de l'import des paiements VPDive, d'où viennent les paiements partiels."`
+	ImportMollie importState   `json:"import_mollie"     jsonschema:"État de l'import des encaissements Mollie, d'où viennent les lignes non soldées."`
+	Resume       string        `json:"resume,omitempty"  jsonschema:"Décompte de toutes les lignes à vérifier par signal, listées ou non, en une phrase ; absent quand il n'y en a aucune."`
+	AVerifier    []anomalyJSON `json:"a_verifier"        jsonschema:"Lignes à vérifier, de la plus ancienne à la plus récente, 100 au plus."`
+	Tronque      bool          `json:"tronque,omitempty" jsonschema:"Vrai quand il y a plus de 100 lignes à vérifier : les plus récentes manquent, « resume » les compte toutes."`
+	Masquees     int           `json:"masquees"          jsonschema:"Nombre de lignes que le comité a écartées à la main : elles ne sont pas listées."`
 }
 
 // signalLabel names why a line is to check.
@@ -413,17 +410,17 @@ var signalLabel = map[payments.CheckSignal]string{
 	payments.SignalPartial:   "paiement partiel",
 }
 
-func (c mcpCall) listAnomalies(ctx context.Context, _ noInput) (anomaliesResult, error) {
+func (c toolCall) listAnomalies(ctx context.Context, _ noInput) (anomaliesResult, error) {
 	open, masked, err := c.s.checks.List(ctx)
 	if err != nil {
 		return anomaliesResult{}, err
 	}
 	unsettled, partial := payments.Tally(open)
-	out := anomaliesResult{Resume: checksSummary(unsettled, partial), AVerifier: make([]anomalyJSON, 0, len(open)), Masquees: len(masked)}
+	out := anomaliesResult{Resume: checksSummary(unsettled, partial), AVerifier: make([]anomalyJSON, 0, min(len(open), maxLines)), Tronque: len(open) > maxLines, Masquees: len(masked)}
 	if out.ImportVPDive, out.ImportMollie, err = c.t.paymentImports(ctx); err != nil {
 		return anomaliesResult{}, err
 	}
-	for _, k := range open {
+	for _, k := range open[:min(len(open), maxLines)] {
 		j := anomalyJSON{Signal: signalLabel[k.Signal], Personne: k.Person.Name, Homonyme: k.Person.Shared, Date: c.s.formatDate(k.Date),
 			Produit: k.Product, Prestation: k.Service, Montant: euros(k.Amount)}
 		if k.Signal == payments.SignalPartial {
@@ -431,6 +428,7 @@ func (c mcpCall) listAnomalies(ctx context.Context, _ noInput) (anomaliesResult,
 		}
 		out.AVerifier = append(out.AVerifier, j)
 	}
+	c.t.addSource(assistant.Source{Label: "Paiements à vérifier", Link: "/anomalies"})
 	return out, nil
 }
 
@@ -459,16 +457,17 @@ type importJSON struct {
 }
 
 type importsResult struct {
-	Imports []importJSON `json:"imports" jsonschema:"Un état par export de VPDive."`
+	Maintenant string       `json:"maintenant" jsonschema:"Date et heure actuelles du serveur, heure de Paris, JJ/MM/AAAA HH:MM."`
+	Imports    []importJSON `json:"imports"    jsonschema:"Un état par export de VPDive."`
 }
 
 // mcpRuns is how many runs of an export comite_import_status lists.
 const mcpRuns = 10
 
-func (c mcpCall) importStatus(ctx context.Context, _ noInput) (importsResult, error) {
+func (c toolCall) importStatus(ctx context.Context, _ noInput) (importsResult, error) {
 	s := c.s
 	ages := s.importAges()
-	out := importsResult{Imports: make([]importJSON, 0, len(ages))}
+	out := importsResult{Maintenant: s.now().In(s.paris).Format(dateTimeFormat), Imports: make([]importJSON, 0, len(ages))}
 	since := s.now().AddDate(0, 0, -journalDays)
 	for _, a := range ages {
 		info, ok, err := imports.Last(ctx, s.db, a.kind)
@@ -488,5 +487,6 @@ func (c mcpCall) importStatus(ctx context.Context, _ noInput) (importsResult, er
 		}
 		out.Imports = append(out.Imports, j)
 	}
+	c.t.addSource(assistant.Source{Label: "Imports", Link: importsPath})
 	return out, nil
 }

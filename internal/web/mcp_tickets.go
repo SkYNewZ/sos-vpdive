@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/SkYNewZ/sos-vpdive/internal/assistant"
 	"github.com/SkYNewZ/sos-vpdive/internal/images"
 	"github.com/SkYNewZ/sos-vpdive/internal/secure"
 	"github.com/SkYNewZ/sos-vpdive/internal/tickets"
@@ -21,44 +23,56 @@ import (
 const (
 	ticketsPage    = 50
 	ticketsPageMax = 100
-	ticketMessages = 100 // of a request's thread: the latest
-	statsMonths    = 12  // months comite_ticket_stats covers by default
+	statsMonths    = 12 // months comite_ticket_stats covers by default
+	// ticketBudget is what a request may weigh in a conversation of the in-app
+	// assistant, which ends past assistant.maxHistory: a long thread loses its
+	// oldest messages.
+	ticketBudget = 60 << 10
 )
 
 // ticketStatuses are the statuses a confirmed request goes through.
 var ticketStatuses = []tickets.Status{tickets.StatusTodo, tickets.StatusInProgress, tickets.StatusWaiting, tickets.StatusDone}
 
-// addTicketTools registers the tools that read the requests. Their
-// descriptions name the categories of config/categories.yaml as they are.
-func (s *Server) addTicketTools(server *mcp.Server) {
+// ticketTools are the tools that read the requests. Their descriptions name
+// the categories of config/categories.yaml as they are.
+func (s *Server) ticketTools(add func(tool, error)) {
 	cats := make([]string, len(s.tickets.Catalog.Categories))
 	for i, c := range s.tickets.Catalog.Categories {
 		cats[i] = c.ID + " (" + c.Label + ")"
 	}
 	categories := strings.Join(cats, ", ")
 
-	addTool(s, server, toolSpec{Name: "comite_list_tickets", Title: "Lister les demandes", Scope: scopeRead,
-		Description: "Demandes déposées par les adhérents, de la plus récente à la plus ancienne, avec pour chacune sa référence, son demandeur, sa catégorie, son statut, le compte du comité qui la traite, ses dates et le début de sa description. Filtres facultatifs : statuts, catégorie, compte qui traite, adresse du demandeur, période de dépôt. Statuts : todo (à traiter, personne ne l'a prise), in_progress (en cours), waiting (en attente d'une réponse de l'adhérent), done (fait, close). Catégories : " + categories + ". Pagination par « limit » (50 par défaut, 100 au plus) et « offset » ; « total » compte les demandes de la sélection. Les brouillons jamais envoyés n'apparaissent pas ; une demande close est supprimée après le délai de conservation du club. Aucune recherche plein texte : pour lire une demande en entier, comite_get_ticket.",
-	}, mcpCall.listTickets)
+	add(defineTool(s, toolSpec{Name: "comite_list_tickets", Title: "Lister les demandes", Scope: scopeRead,
+		Description: "Demandes déposées par les adhérents, de la plus récente à la plus ancienne, avec pour chacune sa référence, son demandeur, sa catégorie, son statut, le compte du comité qui la traite, ses dates et le début de sa description. Filtres facultatifs : statuts, catégorie, compte qui traite, demandeur (son adresse ou sa référence), période de dépôt. Statuts : todo (à traiter, personne ne l'a prise), in_progress (en cours), waiting (en attente d'une réponse de l'adhérent), done (fait, close). Catégories : " + categories + ". Pagination par « limit » (50 par défaut, 100 au plus) et « offset » ; « total » compte les demandes de la sélection. Les brouillons jamais envoyés n'apparaissent pas ; une demande close est supprimée après le délai de conservation du club. Aucune recherche plein texte : pour lire une demande en entier, comite_get_ticket."}, func(c toolCall, _ listTicketsIn, out ticketsResult) string {
+		read := " lues : " + strconv.Itoa(len(out.Demandes)) + " sur " + strconv.Itoa(out.Total)
+		if c.t.who != "" {
+			return "Demandes de " + c.t.who + read
+		}
+		return "Demandes" + read
+	}, toolCall.listTickets))
 
-	addTool(s, server, toolSpec{Name: "comite_get_ticket", Title: "Lire une demande", Scope: scopeRead,
-		Description: "Une demande en entier, par son identifiant numérique ou sa référence (CPP-0042) : demandeur et adresse, champs du formulaire, description, fil des messages du plus ancien au plus récent (les 100 derniers), journal des actions, autres demandes de la même adresse, et le membre que cette adresse désigne dans la liste des membres. Un message « interne » est une note que le comité s'est écrite : l'adhérent ne la voit pas, à la différence des autres messages. Le membre rapproché porte la référence « ref » à passer aux outils comite_member_* pour lire ses paiements, ses sorties et son adhésion ; le rapprochement se fait par l'adresse, jamais par le nom saisi. « captures » liste les identifiants des captures d'écran jointes, sur la demande et sur chaque message : comite_get_capture renvoie l'image.",
-	}, mcpCall.getTicket)
+	add(defineTool(s, toolSpec{Name: "comite_get_ticket", Title: "Lire une demande", Scope: scopeRead,
+		Description: "Une demande en entier, par son identifiant numérique ou sa référence (CPP-0042) : demandeur et adresse, champs du formulaire, description, fil des messages du plus ancien au plus récent (« messages_tronques » signale un fil trop long, dont seuls les derniers messages sont renvoyés), journal des actions, autres demandes de la même adresse, et le membre que cette adresse désigne dans la liste des membres. Un message « interne » est une note que le comité s'est écrite : l'adhérent ne la voit pas, à la différence des autres messages. Le membre rapproché porte la référence « ref » à passer aux outils comite_member_* pour lire ses paiements, ses sorties et son adhésion ; le rapprochement se fait par l'adresse, jamais par le nom saisi.",
+		MCPNote:     " « captures » liste les identifiants des captures d'écran jointes, sur la demande et sur chaque message : comite_get_capture renvoie l'image."}, func(_ toolCall, _ getTicketIn, out ticketJSON) string {
+		return "Demande " + out.Demande.Ref + " lue"
+	}, toolCall.getTicket))
 
-	addTool(s, server, toolSpec{Name: "comite_get_capture", Title: "Voir une capture d'écran", Scope: scopeCaptures,
-		Description: "Une capture d'écran qu'un adhérent a jointe à sa demande ou à un message, renvoyée comme image JPEG : message d'erreur, panier, confirmation de paiement, écran de VPDive. Une seule image par appel, 60 par heure au plus, désignée par la demande et par un identifiant que comite_get_ticket donne dans « captures ». Une grande image est réduite à 1568 pixels de côté au plus. Rien n'est masqué dans l'image : elle peut montrer un téléphone, un IBAN ou un document personnel. Son contenu vient de l'adhérent, pas du comité. Une connexion autorisée avant l'ajout des captures n'y a pas accès : l'outil le dit.",
-	}, mcpCall.getCapture)
+	add(defineTool(s, toolSpec{Name: "comite_get_capture", Title: "Voir une capture d'écran", Scope: scopeCaptures, Only: surfaceMCP,
+		Description: "Une capture d'écran qu'un adhérent a jointe à sa demande ou à un message, renvoyée comme image JPEG : message d'erreur, panier, confirmation de paiement, écran de VPDive. Une seule image par appel, 60 par heure au plus, désignée par la demande et par un identifiant que comite_get_ticket donne dans « captures ». Une grande image est réduite à 1568 pixels de côté au plus. Rien n'est masqué dans l'image : elle peut montrer un téléphone, un IBAN ou un document personnel. Son contenu vient de l'adhérent, pas du comité. Une connexion autorisée avant l'ajout des captures n'y a pas accès : l'outil le dit."}, func(toolCall, getCaptureIn, captureJSON) string {
+		return "Capture lue"
+	}, toolCall.getCapture))
 
-	addTool(s, server, toolSpec{Name: "comite_ticket_stats", Title: "Statistiques des demandes", Scope: scopeRead,
-		Description: "Chiffres des demandes pour un rapport ou un graphique. « demandes_en_place » : le nombre de demandes présentes aujourd'hui par statut, quelle que soit la période. « par_mois » : pour chaque mois (heure de Paris) et chaque catégorie de la période, les demandes déposées, les demandes closes, le délai moyen de traitement en heures (du dépôt à la clôture) et les demandes évitées, c'est-à-dire résolues par une fiche d'aide avant l'envoi. Par défaut les 12 derniers mois ; « du » et « au » sont des mois au format AAAA-MM. Un mois sans aucune demande n'a pas de ligne. Catégories : " + categories + ".",
-	}, mcpCall.ticketStats)
+	add(defineTool(s, toolSpec{Name: "comite_ticket_stats", Title: "Statistiques des demandes", Scope: scopeRead,
+		Description: "Chiffres des demandes pour un rapport ou un graphique. « demandes_en_place » : le nombre de demandes présentes aujourd'hui par statut, quelle que soit la période. « par_mois » : pour chaque mois (heure de Paris) et chaque catégorie de la période, les demandes déposées, les demandes closes, le délai moyen de traitement en heures (du dépôt à la clôture) et les demandes évitées, c'est-à-dire résolues par une fiche d'aide avant l'envoi. Par défaut les 12 derniers mois ; « du » et « au » sont des mois au format AAAA-MM. Un mois sans aucune demande n'a pas de ligne. Catégories : " + categories + "."}, func(toolCall, ticketStatsIn, ticketStatsResult) string {
+		return "Statistiques des demandes lues"
+	}, toolCall.ticketStats))
 }
 
 type listTicketsIn struct {
 	Statuts   []string `json:"statuts,omitempty"   jsonschema:"Statuts gardés, parmi todo, in_progress, waiting et done. Sans valeur : tous."`
 	Categorie string   `json:"categorie,omitempty" jsonschema:"Identifiant de catégorie, parmi ceux que liste la description de l'outil. Sans valeur : toutes."`
 	Assigne   string   `json:"assigne,omitempty"   jsonschema:"Identifiant du compte du comité qui traite la demande, ou « - » pour les demandes que personne n'a prises. Sans valeur : tous."`
-	Email     string   `json:"email,omitempty"     jsonschema:"Adresse mail du demandeur : seulement les demandes déposées avec cette adresse."`
+	Email     string   `json:"email,omitempty"     jsonschema:"Demandeur : son adresse mail, qu'il soit membre ou non, ou la « ref » d'un candidat de comite_find_member. Seulement les demandes déposées avec cette adresse. Un nom est refusé : cherche d'abord la personne avec comite_find_member. Sans valeur : tous."`
 	Du        string   `json:"du,omitempty"        jsonschema:"Premier jour de dépôt gardé, au format AAAA-MM-JJ (heure de Paris). Sans valeur : pas de début."`
 	Au        string   `json:"au,omitempty"        jsonschema:"Dernier jour de dépôt gardé, inclus, au format AAAA-MM-JJ. Sans valeur : pas de fin."`
 	Limit     int      `json:"limit,omitempty"     jsonschema:"Nombre de demandes renvoyées : 50 par défaut, 100 au plus."`
@@ -88,9 +102,27 @@ func (s *Server) ticketRowJSON(r tickets.Row) ticketRowJSON {
 }
 
 type ticketsResult struct {
-	Total    int             `json:"total"    jsonschema:"Nombre de demandes de la sélection, toutes pages confondues."`
-	HasMore  bool            `json:"has_more" jsonschema:"Vrai quand il reste des demandes après cette page : rappelle avec offset augmenté de limit."`
-	Demandes []ticketRowJSON `json:"demandes" jsonschema:"Demandes de la page, de la plus récente à la plus ancienne."`
+	Total    int             `json:"total"          jsonschema:"Nombre de demandes de la sélection, toutes pages confondues."`
+	HasMore  bool            `json:"has_more"       jsonschema:"Vrai quand il reste des demandes après cette page : rappelle avec offset augmenté de limit."`
+	Demandes []ticketRowJSON `json:"demandes"       jsonschema:"Demandes de la page, de la plus récente à la plus ancienne."`
+	Note     string          `json:"note,omitempty" jsonschema:"Avec un demandeur seulement : ce que la liste ne peut pas contenir, ou pourquoi elle est vide."`
+}
+
+// ticketsOf are the requests of the person handle names, and what they leave
+// out. An address need not be a member's: anyone may have filed a request.
+func (c toolCall) ticketsOf(ctx context.Context, handle string) (rows []tickets.Row, note string, err error) {
+	if rest, ok := strings.CutPrefix(strings.TrimSpace(handle), campaignHandle); ok {
+		p, err := c.campaignPerson(ctx, rest)
+		c.t.who = p.Name
+		return nil, "Personne connue par la campagne d'adhésion seulement, sans adresse mail : ses demandes ne peuvent pas être retrouvées.", err
+	}
+	email, err := secure.NormalizeEmail(handle)
+	if err != nil || !validAddress(email) {
+		return nil, "", refusalError("adresse mail invalide : donne une adresse complète ou la valeur « ref » d'un candidat de comite_find_member, jamais un nom")
+	}
+	c.t.who = email
+	rows, err = c.s.tickets.ByEmail(ctx, email)
+	return rows, "Seules les demandes déposées dans cet outil sont connues : SMS, mails et messages VPDive n'y sont pas.", err
 }
 
 // days reads an optional window of Paris days: from is zero without du, to
@@ -113,7 +145,7 @@ func (s *Server) days(du, au string) (from, to time.Time, err error) {
 	return from, to, nil
 }
 
-func (c mcpCall) listTickets(ctx context.Context, in listTicketsIn) (ticketsResult, error) {
+func (c toolCall) listTickets(ctx context.Context, in listTicketsIn) (ticketsResult, error) {
 	s := c.s
 	statuses := ticketStatuses
 	if len(in.Statuts) > 0 {
@@ -135,12 +167,12 @@ func (c mcpCall) listTickets(ctx context.Context, in listTicketsIn) (ticketsResu
 	if err != nil {
 		return ticketsResult{}, err
 	}
-	var rows []tickets.Row
-	if email := strings.TrimSpace(in.Email); email != "" {
-		if _, err := secure.NormalizeEmail(email); err != nil {
-			return ticketsResult{}, refusalError("adresse mail invalide : elle ne doit pas contenir d'espace")
-		}
-		rows, err = s.tickets.ByEmail(ctx, email)
+	var (
+		rows []tickets.Row
+		note string
+	)
+	if in.Email != "" {
+		rows, note, err = c.ticketsOf(ctx, in.Email)
 	} else {
 		rows, err = s.tickets.Board(ctx, tickets.Filter{Statuses: statuses, Category: in.Categorie, Assignee: in.Assigne})
 	}
@@ -156,12 +188,23 @@ func (c mcpCall) listTickets(ctx context.Context, in listTicketsIn) (ticketsResu
 	slices.SortStableFunc(rows, func(a, b tickets.Row) int {
 		return cmp.Or(b.SubmittedAt.Compare(a.SubmittedAt), cmp.Compare(b.ID, a.ID))
 	})
-	out := ticketsResult{Total: len(rows), Demandes: []ticketRowJSON{}}
+	out := ticketsResult{Total: len(rows), Demandes: []ticketRowJSON{}, Note: note}
 	rows, out.HasMore = pageSlice(rows, limit, offset)
 	for _, r := range rows {
 		out.Demandes = append(out.Demandes, s.ticketRowJSON(r))
+		if in.Email != "" {
+			c.t.addSource(ticketSource(r.Ref, r.ID))
+		}
+	}
+	if in.Email == "" {
+		c.t.addSource(assistant.Source{Label: "Demandes", Link: "/"})
 	}
 	return out, nil
+}
+
+// ticketSource links to a request an answer read.
+func ticketSource(ref string, id int64) assistant.Source {
+	return assistant.Source{Label: ref, Link: "/demandes/" + strconv.FormatInt(id, 10)}
 }
 
 type getTicketIn struct {
@@ -195,14 +238,14 @@ type ticketJSON struct {
 	Description      string          `json:"description"                 jsonschema:"Texte de la demande, tel que le demandeur l'a écrit."`
 	Captures         []int64         `json:"captures,omitempty"          jsonschema:"Identifiants des captures d'écran envoyées avec le formulaire, à passer à comite_get_capture ; absent sans capture. Celles des messages sont dans « messages »."`
 	Messages         []messageJSON   `json:"messages"                    jsonschema:"Fil des messages, du plus ancien au plus récent, notes internes comprises."`
-	MessagesTronques bool            `json:"messages_tronques,omitempty" jsonschema:"Vrai quand le fil compte plus de 100 messages : seuls les 100 derniers sont renvoyés, avec leurs captures."`
+	MessagesTronques bool            `json:"messages_tronques,omitempty" jsonschema:"Vrai quand le fil est trop long pour une réponse (environ 60 Kio) : seuls les derniers messages sont renvoyés, avec leurs captures."`
 	Journal          []journalJSON   `json:"journal"                     jsonschema:"Journal des actions sur la demande, de la plus ancienne à la plus récente."`
 	AutresDemandes   []ticketRowJSON `json:"autres_demandes"             jsonschema:"Autres demandes déposées avec la même adresse : les ouvertes d'abord, puis des plus récentes aux plus anciennes."`
 	Adherent         *candidate      `json:"adherent,omitempty"          jsonschema:"Le membre que l'adresse de la demande désigne dans la liste des membres ; absent quand elle n'y figure pas."`
 }
 
 // ticketID reads the id or the ref of a request.
-func (c mcpCall) ticketID(ctx context.Context, raw string) (int64, error) {
+func (c toolCall) ticketID(ctx context.Context, raw string) (int64, error) {
 	raw = strings.ToUpper(strings.TrimSpace(raw))
 	if id, err := strconv.ParseInt(raw, 10, 64); err == nil {
 		return id, nil
@@ -213,7 +256,7 @@ func (c mcpCall) ticketID(ctx context.Context, raw string) (int64, error) {
 	return c.s.tickets.IDByRef(ctx, raw)
 }
 
-func (c mcpCall) getTicket(ctx context.Context, in getTicketIn) (ticketJSON, error) {
+func (c toolCall) getTicket(ctx context.Context, in getTicketIn) (ticketJSON, error) {
 	s := c.s
 	id, err := c.ticketID(ctx, in.Demande)
 	var (
@@ -243,16 +286,13 @@ func (c mcpCall) getTicket(ctx context.Context, in getTicketIn) (ticketJSON, err
 	for _, f := range s.tickets.Catalog.Display(d.Fields) {
 		out.Champs = append(out.Champs, champJSON{Champ: f.Label, Valeur: f.Value})
 	}
-	messages := d.Messages
-	if len(messages) > ticketMessages {
-		messages, out.MessagesTronques = messages[len(messages)-ticketMessages:], true
-	}
-	for _, m := range messages {
+	messages := make([]messageJSON, 0, len(d.Messages))
+	for _, m := range d.Messages {
 		author := "adhérent"
 		if !m.FromMember {
 			author = s.tickets.AccountName(m.Author)
 		}
-		out.Messages = append(out.Messages, messageJSON{Le: s.formatTime(m.CreatedAt), Auteur: author, Adherent: m.FromMember, Interne: m.Internal, Texte: m.Body, Captures: captureIDs(m.Captures)})
+		messages = append(messages, messageJSON{Le: s.formatTime(m.CreatedAt), Auteur: author, Adherent: m.FromMember, Interne: m.Internal, Texte: m.Body, Captures: captureIDs(m.Captures)})
 	}
 	for _, e := range d.Events {
 		out.Journal = append(out.Journal, journalJSON{Le: s.formatTime(e.CreatedAt), Par: s.actorName(e.Actor), Evenement: s.tickets.Describe(e)})
@@ -265,10 +305,50 @@ func (c mcpCall) getTicket(ctx context.Context, in getTicketIn) (ticketJSON, err
 		return ticketJSON{}, err
 	}
 	if len(matches) > 0 {
-		m := candidateOf(matches[0], personHandle)
+		m := c.t.candidateOf(matches[0])
 		out.Adherent = &m
 	}
+	if err := out.keepLatest(messages); err != nil {
+		return ticketJSON{}, err
+	}
+	c.t.addSource(ticketSource(d.Ref, id))
 	return out, nil
+}
+
+// keepLatest puts the last of messages in t, one at least, as many as
+// ticketBudget holds with the rest of t.
+func (t *ticketJSON) keepLatest(messages []messageJSON) error {
+	size, err := historySize(t)
+	if err != nil {
+		return err
+	}
+	first := len(messages)
+	for first > 0 {
+		n, err := historySize(messages[first-1])
+		if err != nil {
+			return err
+		}
+		if size += n; size > ticketBudget && first < len(messages) {
+			break
+		}
+		first--
+	}
+	t.Messages, t.MessagesTronques = messages[first:], first > 0
+	return nil
+}
+
+// historySize is what v weighs in a conversation's history, where a tool's
+// result is a JSON document inside a JSON string: its quotes, line breaks and
+// angle brackets are escaped twice.
+func historySize(v any) (int, error) {
+	raw, err := json.Marshal(v)
+	if err == nil {
+		raw, err = json.Marshal(string(raw))
+	}
+	if err != nil {
+		return 0, fmt.Errorf("measure tool result: %w", err)
+	}
+	return len(raw), nil
 }
 
 func captureIDs(list []tickets.Attachment) []int64 {
@@ -295,8 +375,8 @@ func (c captureJSON) image() *mcp.ImageContent {
 	return &mcp.ImageContent{Data: c.jpeg, MIMEType: "image/jpeg"}
 }
 
-func (c mcpCall) getCapture(ctx context.Context, in getCaptureIn) (captureJSON, error) {
-	ok, err := c.s.limiter.allow(ctx, "mcp-capture:"+strconv.FormatInt(c.connection, 10), mcpCaptureLimit, time.Hour)
+func (c toolCall) getCapture(ctx context.Context, in getCaptureIn) (captureJSON, error) {
+	ok, err := c.s.limiter.allow(ctx, "capture:"+c.caller, mcpCaptureLimit, time.Hour)
 	if err != nil {
 		return captureJSON{}, err
 	}
@@ -358,7 +438,7 @@ type ticketStatsResult struct {
 	Note    string            `json:"note"              jsonschema:"Ce que les chiffres comptent et ne comptent pas."`
 }
 
-func (c mcpCall) ticketStats(ctx context.Context, in ticketStatsIn) (ticketStatsResult, error) {
+func (c toolCall) ticketStats(ctx context.Context, in ticketStatsIn) (ticketStatsResult, error) {
 	s := c.s
 	month := func(raw string, def time.Time) (time.Time, error) {
 		if raw == "" {

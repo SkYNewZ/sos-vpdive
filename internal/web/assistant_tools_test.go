@@ -39,7 +39,6 @@ func (tb *toolbox) call(t *testing.T, name, input string) (map[string]any, strin
 	t.Helper()
 	out, step, err := tb.run(context.Background(), name, json.RawMessage(input))
 	require.NoError(t, err)
-	assert.NotContains(t, out, "@", "no address ever reaches the model")
 	assert.NotContains(t, out, string(rune(0xa0)), "amounts and carts come with plain spaces")
 	var v map[string]any
 	require.NoError(t, json.Unmarshal([]byte(out), &v), out)
@@ -48,7 +47,7 @@ func (tb *toolbox) call(t *testing.T, name, input string) (map[string]any, strin
 
 func TestToolFindMember(t *testing.T) {
 	_, tb := toolEnv(t)
-	got, step := tb.call(t, "find_member", `{"query":"Léa Martin"}`)
+	got, step := tb.call(t, "comite_find_member", `{"query":"Léa Martin"}`)
 	assert.Equal(t, "exacte", got["correspondance"])
 	cands := got["candidats"].([]any)
 	require.Len(t, cands, 2)
@@ -56,28 +55,28 @@ func TestToolFindMember(t *testing.T) {
 	assert.Equal(t, "aucune", cands[0].(map[string]any)["organisation"], "in no VPDive group")
 	assert.Equal(t, "Recherche « Léa Martin » : 2 candidats", step)
 
-	got, _ = tb.call(t, "find_member", `{"query":"hugo"}`)
+	got, _ = tb.call(t, "comite_find_member", `{"query":"hugo"}`)
 	hugo := got["candidats"].([]any)[0].(map[string]any)
-	assert.Equal(t, "m3", hugo["ref"])
+	assert.Equal(t, "hugo.bernard@example.org", hugo["ref"], "the handle an MCP client reads too")
 	assert.Equal(t, "Hugo Bernard", hugo["nom"])
 	assert.Equal(t, "Moniteurs actifs, Membres actifs", hugo["organisation"], "the groups active members' prices depend on")
 
-	tb.c.Emails = []string{"hugo.bernard@example.org"}
-	got, _ = tb.call(t, "find_member", `{"query":"[email 1]"}`)
-	assert.Equal(t, "m3", got["candidats"].([]any)[0].(map[string]any)["ref"], "one ref per person")
+	got, _ = tb.call(t, "comite_find_member", `{"query":"Hugo.Bernard@Example.org"}`)
+	assert.Len(t, got["candidats"], 1)
+	assert.Len(t, tb.c.People, 3, "one entry of the Dossier per person")
 
-	got, _ = tb.call(t, "find_member", `{"query":"Zoé Inconnue"}`)
+	got, _ = tb.call(t, "comite_find_member", `{"query":"Zoé Inconnue"}`)
 	assert.Equal(t, "aucune", got["correspondance"])
 	assert.Empty(t, got["candidats"])
-	got, _ = tb.call(t, "find_member", `{}`)
-	assert.Contains(t, got["erreur"], "query")
+	got, _ = tb.call(t, "comite_find_member", `{}`)
+	assert.Contains(t, got["erreur"], "paramètres invalides")
 	assert.Equal(t, "Liste des membres", tb.sources[0].Label)
 }
 
 func TestToolMemberPayments(t *testing.T) {
 	_, tb := toolEnv(t)
-	tb.call(t, "find_member", `{"query":"Hugo Bernard"}`)
-	got, step := tb.call(t, "member_payments", `{"ref":"m1"}`)
+	tb.call(t, "comite_find_member", `{"query":"Hugo Bernard"}`)
+	got, step := tb.call(t, "comite_member_payments", `{"adherent":"hugo.bernard@example.org"}`)
 	assert.Equal(t, "Paiements de Hugo Bernard lus", step, "the resolver sees whose data was read")
 	assert.Equal(t, "ok", got["etat"])
 	assert.NotEmpty(t, got["soldes"])
@@ -86,17 +85,17 @@ func TestToolMemberPayments(t *testing.T) {
 	assert.Contains(t, mustJSON(t, got["mollie"]), "Sortie Porquerolles")
 	assert.Equal(t, map[string]any{"du": "05/05/2026", "au": "sans fin"}, got["periode_lue"], "the lines of the last 120 days")
 
-	got, _ = tb.call(t, "member_payments", `{"ref":"m1","du":"2026-06-01","au":"2026-06-05"}`)
+	got, _ = tb.call(t, "comite_member_payments", `{"adherent":"hugo.bernard@example.org","du":"2026-06-01","au":"2026-06-05"}`)
 	assert.Contains(t, mustJSON(t, got["lignes"]), "03/06/2026 à 19:00", "Plongée Porquerolles, to pay: not a card line, created in the period")
 	assert.NotContains(t, mustJSON(t, got["lignes"]), "06/06/2026 à 09:00", "the Porquerolles refund, created the 6th")
 	assert.NotContains(t, mustJSON(t, got["lignes"]), "Sortie Sec de la Croix", "created the 9th")
 
-	tb.call(t, "find_member", `{"query":"Léa Martin"}`)
-	got, _ = tb.call(t, "member_payments", `{"ref":"m2"}`)
+	tb.call(t, "comite_find_member", `{"query":"Léa Martin"}`)
+	got, _ = tb.call(t, "comite_member_payments", `{"adherent":"lea.martin@example.org"}`)
 	assert.Equal(t, "ambigu", got["etat"])
-	got, _ = tb.call(t, "member_payments", `{"ref":"m9"}`)
+	got, _ = tb.call(t, "comite_member_payments", `{"adherent":"personne@example.org"}`)
 	assert.Contains(t, got["erreur"], "find_member")
-	got, _ = tb.call(t, "member_payments", `{"ref":"m1","du":"hier"}`)
+	got, _ = tb.call(t, "comite_member_payments", `{"adherent":"hugo.bernard@example.org","du":"hier"}`)
 	assert.Contains(t, got["erreur"], "AAAA-MM-JJ")
 }
 
@@ -111,8 +110,8 @@ func TestToolMemberPaymentsZeroBalance(t *testing.T) {
 			Product: "Carte 10 plongées", Quantity: 100, Created: created},
 	}}))
 	tb := &toolbox{s: e.srv, c: &assistant.Conversation{}}
-	tb.call(t, "find_member", `{"query":"Hugo Bernard"}`)
-	got, _ := tb.call(t, "member_payments", `{"ref":"m1"}`)
+	tb.call(t, "comite_find_member", `{"query":"Hugo Bernard"}`)
+	got, _ := tb.call(t, "comite_member_payments", `{"adherent":"hugo.bernard@example.org"}`)
 	soldes := got["soldes"].([]any)
 	require.Len(t, soldes, 1)
 	assert.Equal(t, "0,00 €", soldes[0].(map[string]any)["prix_unitaire"])
@@ -120,8 +119,8 @@ func TestToolMemberPaymentsZeroBalance(t *testing.T) {
 
 func TestToolMemberOutings(t *testing.T) {
 	_, tb := toolEnv(t)
-	tb.call(t, "find_member", `{"query":"Hugo Bernard"}`)
-	got, _ := tb.call(t, "member_outings", `{"ref":"m1"}`)
+	tb.call(t, "comite_find_member", `{"query":"Hugo Bernard"}`)
+	got, _ := tb.call(t, "comite_member_outings", `{"adherent":"hugo.bernard@example.org"}`)
 	assert.Equal(t, "ok", got["etat"])
 	for _, key := range []string{"import_calendrier", "import_vpdive", "import_mollie"} {
 		require.Contains(t, got, key, "the lines and signals say which imports they come from")
@@ -140,35 +139,37 @@ func TestToolMemberOutings(t *testing.T) {
 	assert.Equal(t, map[string]any{"du": "04/06/2026", "au": "sans fin"}, got["periode_lue"],
 		"benchmark: an outing before the window is out of range, not absent")
 
-	got, _ = tb.call(t, "member_outings", `{"ref":"m1","du":"2026-05-01","au":"2026-05-31"}`)
+	got, _ = tb.call(t, "comite_member_outings", `{"adherent":"hugo.bernard@example.org","du":"2026-05-01","au":"2026-05-31"}`)
 	assert.Contains(t, mustJSON(t, got["sorties"]), signalCarnet)
 	assert.Equal(t, map[string]any{"du": "01/05/2026", "au": "31/05/2026"}, got["periode_lue"])
 }
 
-func TestToolMemberRequests(t *testing.T) {
+func TestToolListTicketsOfAPerson(t *testing.T) {
 	e, tb := toolEnv(t)
 	first := e.submitTicket(t, "hugo.bernard@example.org")
 	e.submitTicket(t, "hugo.bernard@example.org")
-	tb.call(t, "find_member", `{"query":"Hugo Bernard"}`)
-	got, _ := tb.call(t, "member_requests", `{"ref":"m1"}`)
+	e.submitTicket(t, "lea.martin@example.org")
+	got, step := tb.call(t, "comite_list_tickets", `{"email":"hugo.bernard@example.org"}`)
+	assert.Equal(t, "Demandes de hugo.bernard@example.org lues : 2 sur 2", step)
 	reqs := got["demandes"].([]any)
 	require.Len(t, reqs, 2)
 	assert.Contains(t, mustJSON(t, reqs), first.Ref)
 	assert.Contains(t, got["note"], "SMS")
-	assert.NotContains(t, got, "tronque")
-	assert.Contains(t, tb.sources[len(tb.sources)-1].Link, "/demandes/")
+	assert.Equal(t, false, got["has_more"])
+	require.Len(t, tb.sources, 2, "a link to each request of the person")
+	assert.Equal(t, assistant.Source{Label: first.Ref, Link: "/demandes/" + itoa(first.ID)}, tb.sources[1])
 }
 
 func TestToolOutings(t *testing.T) {
 	_, tb := toolEnv(t)
-	got, _ := tb.call(t, "find_outings", `{"du":"2026-09-01","au":"2026-09-30"}`)
+	got, _ := tb.call(t, "comite_find_outings", `{"du":"2026-09-01","au":"2026-09-30"}`)
 	assert.Len(t, got["sorties"], 4)
-	got, _ = tb.call(t, "find_outings", `{"du":"2026-09-01","au":"2026-09-30","texte":"corse"}`)
+	got, _ = tb.call(t, "comite_find_outings", `{"du":"2026-09-01","au":"2026-09-30","texte":"corse"}`)
 	assert.Len(t, got["sorties"], 1)
-	got, _ = tb.call(t, "find_outings", `{"du":"2026-01-01","au":"2026-09-30"}`)
+	got, _ = tb.call(t, "comite_find_outings", `{"du":"2026-01-01","au":"2026-09-30"}`)
 	assert.Contains(t, got["erreur"], "62 jours")
 
-	got, step := tb.call(t, "outing", `{"id":"evt-porquerolles"}`)
+	got, step := tb.call(t, "comite_get_outing", `{"id":"evt-porquerolles"}`)
 	assert.Equal(t, "Sortie « Sortie Porquerolles » lue", step)
 	people := mustJSON(t, got["participants"])
 	assert.Contains(t, people, "BERNARD Hugo")
@@ -176,7 +177,7 @@ func TestToolOutings(t *testing.T) {
 	assert.Contains(t, people, `"participation":"non_inscrit"`, "Famille Roux")
 	assert.Contains(t, people, `"inscrit_en_invite":true`, "Chloé, registered with VPDive's guest status")
 	assert.NotContains(t, people, `"personnes"`, "one place each: nothing to say")
-	got, _ = tb.call(t, "outing", `{"id":"evt-inconnu"}`)
+	got, _ = tb.call(t, "comite_get_outing", `{"id":"evt-inconnu"}`)
 	assert.Contains(t, got["erreur"], "inconnue")
 }
 
@@ -194,7 +195,7 @@ func TestToolOutingUnregistrations(t *testing.T) {
 	exp, err := calendar.Parse(body, e.srv.paris, e.clock.now())
 	require.NoError(t, err)
 	require.NoError(t, e.deps.Calendar.Import(context.Background(), exp))
-	got, _ := tb.call(t, "outing", `{"id":"evt-garonne"}`)
+	got, _ := tb.call(t, "comite_get_outing", `{"id":"evt-garonne"}`)
 	left := mustJSON(t, got["desinscriptions"])
 	assert.Contains(t, left, "Hugo BERNARD")
 	assert.Contains(t, left, "05/06/2026 à 18:42")
@@ -215,32 +216,16 @@ func TestToolResultsAreMasked(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, e.deps.Calendar.Import(context.Background(), exp))
 	tb := &toolbox{s: e.srv, c: &assistant.Conversation{}}
-	out, _, err := tb.run(context.Background(), "outing", json.RawMessage(`{"id":"evt-contact"}`))
+	out, _, err := tb.run(context.Background(), "comite_get_outing", json.RawMessage(`{"id":"evt-contact"}`))
 	require.NoError(t, err)
-	assert.Contains(t, out, "contact [email 1] ou [téléphone]")
+	assert.Contains(t, out, "contact jean@example.org ou [téléphone]")
 	assert.Contains(t, out, "Paul [téléphone]")
-	assert.NotContains(t, out, "jean@")
 	assert.True(t, json.Valid([]byte(out)), "masking keeps the JSON valid")
-	assert.Equal(t, []string{"jean@example.org"}, tb.c.Emails, "the address is known to find_member")
-}
-
-// A planted message cannot have the model read everyone.
-func TestToolPeopleCap(t *testing.T) {
-	_, tb := toolEnv(t)
-	tb.call(t, "find_member", `{"query":"Martin Bernard Petit Durand"}`) // partial matches: m1… m5
-	for _, ref := range []string{"m1", "m2", "m3"} {
-		got, _ := tb.call(t, "member_requests", `{"ref":"`+ref+`"}`)
-		assert.NotContains(t, got, "erreur", ref)
-	}
-	got, _ := tb.call(t, "member_payments", `{"ref":"m4"}`)
-	assert.Contains(t, got["erreur"], "trois personnes")
-	got, _ = tb.call(t, "member_payments", `{"ref":"m1"}`)
-	assert.NotContains(t, got, "erreur", "a person already read stays readable")
 }
 
 func TestToolCancellationsAndFiche(t *testing.T) {
 	_, tb := toolEnv(t)
-	got, _ := tb.call(t, "cancellations", `{}`)
+	got, _ := tb.call(t, "comite_list_cancellations", `{}`)
 	assert.Contains(t, mustJSON(t, got["sorties"]), "SORTIE ANNULÉE")
 	got, _ = tb.call(t, "read_fiche", `{"id":"carnet-solde-negatif"}`)
 	assert.NotEmpty(t, got["procedure"])
@@ -255,11 +240,11 @@ func TestToolCancellationsAndFiche(t *testing.T) {
 // waiting list apart.
 func TestToolOutingHeadCount(t *testing.T) {
 	_, tb := toolEnv(t)
-	got, _ := tb.call(t, "find_outings", `{"du":"2026-09-01","au":"2026-09-30","texte":"corse"}`)
+	got, _ := tb.call(t, "comite_find_outings", `{"du":"2026-09-01","au":"2026-09-30","texte":"corse"}`)
 	corse := got["sorties"].([]any)[0].(map[string]any)
 	assert.InDelta(t, 1, corse["inscrits"], 0, "Noé is in; the two places of Hugo wait")
 	assert.InDelta(t, 2, corse["liste_attente"], 0)
-	got, _ = tb.call(t, "outing", `{"id":"evt-corse"}`)
+	got, _ = tb.call(t, "comite_get_outing", `{"id":"evt-corse"}`)
 	assert.Equal(t, corse, got["sortie"], "one description of an event")
 }
 
@@ -277,38 +262,38 @@ func toolSpans(spans *tracetest.SpanRecorder) []string {
 	return out
 }
 
-// The model chooses a tool name: telemetry records the eight known ones and
+// The model chooses a tool name: telemetry records the known ones and
 // "unknown" for anything else, each with its outcome (ok, refused, or the
-// code of a failure), and the answer to a made-up name is masked.
+// code of a failure), and a made-up name never reaches them.
 func TestToolSpansCarryNameAndOutcome(t *testing.T) {
 	_, tb := toolEnv(t)
 	spans := tracetest.NewSpanRecorder()
 	tb.s.tracer = sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans)).Tracer("test")
-	tb.call(t, "find_member", `{"query":"hugo"}`)
+	tb.call(t, "comite_find_member", `{"query":"hugo"}`)
 	got, step := tb.call(t, "write to jean@example.org", `{}`)
 	assert.Contains(t, got["erreur"], "inconnu")
-	assert.Contains(t, got["erreur"], "[email 1]")
+	assert.Contains(t, got["erreur"], "jean@example.org")
 	assert.Equal(t, "Outil inconnu demandé", step)
-	tb.call(t, "member_payments", `{"ref":"m9"}`)
+	tb.call(t, "comite_member_payments", `{"adherent":"personne@example.org"}`)
 
 	gone, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, _, err := tb.run(gone, "cancellations", json.RawMessage(`{}`))
+	_, _, err := tb.run(gone, "comite_list_cancellations", json.RawMessage(`{}`))
 	require.Error(t, err)
-	assert.Equal(t, []string{"find_member/ok", "unknown/refused", "member_payments/refused", "cancellations/canceled"}, toolSpans(spans))
+	assert.Equal(t, []string{"comite_find_member/ok", "unknown/refused", "comite_member_payments/refused", "comite_list_cancellations/canceled"}, toolSpans(spans))
 }
 
-// Lists are capped at maxLines, with a flag.
+// A page of requests stops at ticketsPageMax, whatever the call asks.
 func TestToolListsAreCapped(t *testing.T) {
 	e, tb := toolEnv(t)
-	for range maxLines + 1 {
+	for range ticketsPageMax + 1 {
 		_, err := e.deps.Tickets.Submit(context.Background(), newSubmission(t, "hugo.bernard@example.org"), nil)
 		require.NoError(t, err)
 	}
-	tb.call(t, "find_member", `{"query":"Hugo Bernard"}`)
-	got, _ := tb.call(t, "member_requests", `{"ref":"m1"}`)
-	assert.Len(t, got["demandes"], maxLines)
-	assert.Equal(t, true, got["tronque"])
+	got, _ := tb.call(t, "comite_list_tickets", `{"email":"hugo.bernard@example.org","limit":500}`)
+	assert.Len(t, got["demandes"], ticketsPageMax)
+	assert.Equal(t, true, got["has_more"])
+	assert.InDelta(t, ticketsPageMax+1, got["total"], 0)
 }
 
 // find_outings is capped like the other lists.
@@ -323,7 +308,7 @@ func TestToolFindOutingsIsCapped(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, e.deps.Calendar.Import(context.Background(), exp))
 	tb := &toolbox{s: e.srv, c: &assistant.Conversation{}}
-	got, step := tb.call(t, "find_outings", `{"du":"2026-09-01","au":"2026-09-30"}`)
+	got, step := tb.call(t, "comite_find_outings", `{"du":"2026-09-01","au":"2026-09-30"}`)
 	assert.Len(t, got["sorties"], maxOutings)
 	assert.Equal(t, true, got["tronque"])
 	assert.Equal(t, "Recherche des sorties du 01/09/2026 : 50 sorties", step)
@@ -344,7 +329,7 @@ func TestToolImportState(t *testing.T) {
 	assert.Contains(t, st.describe(), "reçu le 02/09/2026")
 
 	e.clock.advance(15 * 24 * time.Hour) // the members list may be 14 days old
-	got, _ := tb.call(t, "find_member", `{"query":"hugo"}`)
+	got, _ := tb.call(t, "comite_find_member", `{"query":"hugo"}`)
 	assert.Equal(t, true, got["import_membres"].(map[string]any)["perime"])
 	require.Len(t, tb.sources, 1)
 	assert.True(t, tb.sources[0].Stale)
@@ -357,7 +342,7 @@ func TestToolImportState(t *testing.T) {
 // Every definition has a valid schema and is served by run.
 func TestToolDefsAreServed(t *testing.T) {
 	_, tb := toolEnv(t)
-	tools := tb.tools()
+	tools := tb.callable()
 	names := make([]string, 0, len(tools.Defs))
 	for _, def := range tools.Defs {
 		names = append(names, def.Name)
@@ -376,8 +361,9 @@ func TestToolDefsAreServed(t *testing.T) {
 		require.NoError(t, err, def.Name)
 		assert.NotContains(t, out, "outil inconnu", def.Name)
 	}
-	assert.ElementsMatch(t, []string{"find_member", "member_payments", "member_outings", "member_membership", "member_requests",
-		"find_outings", "outing", "cancellations", "read_fiche"}, names)
+	assert.ElementsMatch(t, []string{"comite_find_member", "comite_member_payments", "comite_member_outings", "comite_member_membership",
+		"comite_list_tickets", "comite_get_ticket", "comite_ticket_stats", "comite_find_outings", "comite_get_outing", "comite_list_cancellations",
+		"comite_list_memberships", "comite_list_anomalies", "comite_import_status", "read_fiche"}, names)
 }
 
 func mustJSON(t *testing.T, v any) string {
@@ -388,39 +374,40 @@ func mustJSON(t *testing.T, v any) string {
 }
 
 // The mask reads the texts, not their encoding: in JSON a newline is a
-// backslash and an n, which sticks to the number or the address after it. A
-// summary the model wrote of a past request may hold line breaks.
+// backslash and an n, which sticks to the number after it. The summary the
+// app's own model wrote never comes out.
 func TestToolResultsAreMaskedAcrossLineBreaks(t *testing.T) {
 	e, tb := toolEnv(t)
-	summary := "Question sur son solde.\n06 12 34 56 78 pour le rappeler,\nFR7630006000011234567890189 ou <jean@example.org>."
-	_, err := e.deps.Tickets.Submit(context.Background(), newSubmission(t, "hugo.bernard@example.org"),
-		func(context.Context) (tickets.Suggestion, bool) { return tickets.Suggestion{Summary: summary}, true })
+	sub := newSubmission(t, "hugo.bernard@example.org")
+	sub.Description = "Question sur mon solde.\n06 12 34 56 78 pour me rappeler,\nFR7630006000011234567890189."
+	_, err := e.deps.Tickets.Submit(context.Background(), sub,
+		func(context.Context) (tickets.Suggestion, bool) {
+			return tickets.Suggestion{Summary: "Résumé du modèle."}, true
+		})
 	require.NoError(t, err)
-	tb.call(t, "find_member", `{"query":"Hugo Bernard"}`)
-	got, _ := tb.call(t, "member_requests", `{"ref":"m1"}`)
-	resume := mustJSON(t, got["demandes"])
-	assert.Contains(t, resume, "Question sur son solde.")
-	assert.Contains(t, resume, "[téléphone]")
-	assert.Contains(t, resume, "[iban]")
-	assert.NotContains(t, resume, "56 78")
-	assert.NotContains(t, resume, "7630006")
-	assert.Equal(t, []string{"jean@example.org"}, tb.c.Emails, "the address, not an escape glued to it")
-	assert.Contains(t, resume, "[email 1]")
+	got, _ := tb.call(t, "comite_list_tickets", `{"email":"hugo.bernard@example.org"}`)
+	text := mustJSON(t, got)
+	assert.Contains(t, text, "Question sur mon solde.")
+	assert.Contains(t, text, "[téléphone]")
+	assert.Contains(t, text, "[iban]")
+	assert.NotContains(t, text, "56 78")
+	assert.NotContains(t, text, "7630006")
+	assert.NotContains(t, text, "Résumé du modèle")
 }
 
 // Design 2026-10-09 §7: member_payments gives each card of the person with
 // its history read, and each payment line its comment.
 func TestToolMemberPaymentsCards(t *testing.T) {
 	e, tb := toolEnv(t)
-	tb.call(t, "find_member", `{"query":"Hugo Bernard"}`)
-	got, _ := tb.call(t, "member_payments", `{"ref":"m1"}`)
+	tb.call(t, "comite_find_member", `{"query":"Hugo Bernard"}`)
+	got, _ := tb.call(t, "comite_member_payments", `{"adherent":"hugo.bernard@example.org"}`)
 	assert.Equal(t, "aucun_import", got["etat_cartes"])
 	assert.Empty(t, got["cartes"])
 	assert.Equal(t, true, got["import_cartes"].(map[string]any)["aucun_import"])
 	assert.Contains(t, mustJSON(t, got["lignes"]), `"commentaire":"Plongée offerte par le club, accord du bureau"`)
 
 	e.importCarnets(t)
-	got, _ = tb.call(t, "member_payments", `{"ref":"m1"}`)
+	got, _ = tb.call(t, "comite_member_payments", `{"adherent":"hugo.bernard@example.org"}`)
 	assert.Equal(t, "ok", got["etat_cartes"])
 	assert.NotEmpty(t, got["import_cartes"].(map[string]any)["recu"])
 	var cards []carteJSON
@@ -447,8 +434,8 @@ func TestToolMemberPaymentsCards(t *testing.T) {
 	}
 	assert.Contains(t, labels, "Cartes VPDive")
 
-	tb.call(t, "find_member", `{"query":"Chloé Petit"}`)
-	got, _ = tb.call(t, "member_payments", `{"ref":"m2"}`)
+	tb.call(t, "comite_find_member", `{"query":"Chloé Petit"}`)
+	got, _ = tb.call(t, "comite_member_payments", `{"adherent":"chloe.petit@example.org"}`)
 	cards = nil
 	require.NoError(t, json.Unmarshal([]byte(mustJSON(t, got["cartes"])), &cards))
 	require.Len(t, cards, 1)
@@ -467,9 +454,9 @@ func TestToolMemberPaymentsMasksCardComments(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, e.deps.Carnets.Resolve(context.Background(), exp))
 	require.NoError(t, e.deps.Carnets.Import(context.Background(), exp))
-	tb.call(t, "find_member", `{"query":"Hugo Bernard"}`)
-	got, _ := tb.call(t, "member_payments", `{"ref":"m1"}`)
+	tb.call(t, "comite_find_member", `{"query":"Hugo Bernard"}`)
+	got, _ := tb.call(t, "comite_member_payments", `{"adherent":"hugo.bernard@example.org"}`)
 	cards := mustJSON(t, got["cartes"])
-	assert.Contains(t, cards, "Rappeler au [téléphone] ou [email 1]")
+	assert.Contains(t, cards, "Rappeler au [téléphone] ou jean@example.org")
 	assert.NotContains(t, cards, "56 78")
 }

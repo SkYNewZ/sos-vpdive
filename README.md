@@ -326,9 +326,14 @@ representative labeled cases, including requests with no matching article.
 Off by default: set `ASSISTANT_ENABLED=true`, with `ASSISTANT_API_KEY`. It adds
 an « Assistant » page to the committee site and an « Analyser » button on each
 request. A resolver pastes a member's message or asks a question, and the model
-answers from the club's data through read-only tools: the members list, VPDive
-and Mollie payments, the carnet cards and their history, the calendar, the membership campaign, the requests filed in the tool, cancelled
-outings and the fiches. It changes nothing. The resolver acts in VPDive.
+answers from the club's data through read-only tools, the same ones the MCP
+server offers: people, VPDive and Mollie payments, carnet cards and their
+history, the calendar, the membership campaign, requests with their thread and
+internal notes, statistics, payments to check, cancelled outings, import status
+and the federation's register. It also reads the help fiches, of which the
+MCP server gives only the pricing one, and it cannot open screenshots. It
+changes nothing. The resolver acts in VPDive. An answer makes 16 reads at most,
+and an account 30 lookups an hour in the federation's register.
 
 Answers can display monthly activity charts, status tiles and expandable
 tables through validated server-rendered blocks. Request pages use the same
@@ -337,20 +342,13 @@ Charts count known registrations, not completed dives. Invalid assistant
 blocks fall back to escaped text; no frontend dependency or extra script is
 needed. Animations respect the reader's reduced-motion preference.
 
-The model provider receives the resolver's text, the request being analysed
-(with its requester's name, seasons and licence end) and what the tools
-return: member and participant names, seasons and licence end, payment lines and their comments, carnet cards with each debit and its author,
-outings and carts, summaries of past requests and the fiches. For the
-membership campaign of a person, it receives the file status, when and by
-whom it was validated, and each membership and licence entry with its state,
-method and date; `find_member` also returns campaign people the members list
-does not name yet. One answer reads the payments, outings, requests and
-memberships of three people at most. An outing it opens
-lists every participant with their registration, role and cart (payment status
-and amount), and the names of those who unregistered, with the author of each
-unregistration. In all of it, email addresses, phone numbers and bank
-details (IBAN or French RIB) are masked by pattern before leaving. Screenshots
-and internal notes are never sent.
+The model provider receives the resolver's text, the request being analysed and
+what the tools return: names, email addresses, amounts, payment comments, carts,
+the text of requests, internal notes and the fiches. A list can name everyone in
+the campaign or on an outing. Phone numbers and bank details (IBAN or French
+RIB) are masked by pattern before leaving. Screenshots and the summaries written
+by the app's own models are never sent. Langfuse, when configured, receives the
+same exchanges with email addresses masked too.
 
 Conversations are encrypted in SQLite and private to the signed-in account,
 including from the owner. The Assistant page restores the latest chat and lists
@@ -444,8 +442,8 @@ member's own Claude or ChatGPT account. Names, amounts, the text of requests,
 internal notes and email addresses are sent as they are. Phone numbers and
 bank details (IBAN or French RIB) are masked by pattern in text. A screenshot
 is sent when the assistant opens it, one at a time, and nothing in the picture
-is masked. Fiches and the summaries written by the app's own models are never
-sent. A connection made before screenshots were added cannot open them until
+is masked. The skill holds the club's price list. The other fiches and the
+summaries written by the app's own models are never sent. A connection made before screenshots were added cannot open them until
 its owner connects the application again. Asked about one person, a name that
 several people bear returns no payments, outings or membership. The lists
 (membership follow-up, payments to check, an outing's participants) show that
@@ -458,8 +456,9 @@ person's row with a homonym flag, as the committee pages do.
   documents over HTTPS, from those hosts only: let it reach them. To let Hermes
   Agent connect, add `nousresearch.github.io`.
 - The server also offers a skill, `skill://sos-vpdive-comite/SKILL.md`, which
-  walks an assistant through the committee's workflows. Applications that
-  support MCP skills load it on their own; the others ignore it.
+  walks an assistant through the committee's workflows, the club's rules and its
+  prices. Applications that support MCP skills load it on their own; the others
+  ignore it and read only the server's short instructions.
 - Applications call `/mcp`, `/oauth/token` and `/.well-known/oauth-*` from
   their own servers, with no session. The proxy must pass their
   `Authorization` header through. If you restrict the committee site by
@@ -566,10 +565,9 @@ On a real Android phone and a real iPhone:
 - Suggestions send the model provider a request's category, extra fields and
   description as typed, unmasked, and never the requester's name, email address
   or screenshots. The committee assistant sends the resolver's text, the request
-  it analyses and its tool results with email addresses, phone numbers and bank
-  details (IBAN or French RIB) masked by pattern, plus the names and data it
-  reads; screenshots and internal notes are never sent (see « Committee
-  assistant »).
+  it analyses and its tool results, internal notes and email addresses included,
+  with phone numbers and bank details (IBAN or French RIB) masked by pattern;
+  screenshots are never sent (see « Committee assistant »).
 - With the MCP server on, what its tools return goes to the provider of each
   member's own assistant: internal notes and email addresses included, phone
   numbers and bank details masked in text, screenshots unmasked when the

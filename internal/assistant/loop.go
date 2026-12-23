@@ -13,7 +13,7 @@ import (
 
 // Answer limits (design: Limits).
 const (
-	MaxToolCalls  = 12
+	MaxToolCalls  = 16
 	AnswerTimeout = 150 * time.Second // answers with reasoning took 84 s at most in the benchmark
 )
 

@@ -83,7 +83,7 @@ func (s *Server) generateAssistantTitle(ctx context.Context, c assistant.Convers
 	if !claimed {
 		return
 	}
-	question, _ := assistant.Mask(c.Exchanges[0].Question, nil)
+	question := assistant.Mask(c.Exchanges[0].Question)
 	ctx = context.WithoutCancel(ctx)
 	s.titleJobs.Go(func() {
 		start := time.Now()

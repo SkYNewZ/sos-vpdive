@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SkYNewZ/sos-vpdive/internal/assistant"
 	"github.com/SkYNewZ/sos-vpdive/internal/ffessm"
 )
 
@@ -144,41 +145,32 @@ func TestLicenceCache(t *testing.T) {
 }
 
 func TestToolLicenceStatus(t *testing.T) {
-	e, tb := toolEnv(t)
-	e.srv.licences = &fakeRegister{rows: map[string][]ffessm.Licence{
+	e := newTestEnv(t, withRegister(&fakeRegister{rows: map[string][]ffessm.Licence{
 		"hugo.bernard@example.org": {goodLicence},
 		"a-13-000002":              {oldLicence},
-	}}
-	tb.call(t, "find_member", `{"query":"hugo"}`)
-	got, step := tb.call(t, "licence_status", `{"ref":"m1"}`)
+	}}))
+	e.importMembers(t, "members_valid.xlsx")
+	tb := &toolbox{s: e.srv, c: &assistant.Conversation{}}
+	tb.call(t, "comite_find_member", `{"query":"hugo"}`)
+	got, step := tb.call(t, "comite_member_licence", `{"adherent":"hugo.bernard@example.org"}`)
 	assert.Equal(t, "valide", got["etat"])
 	assert.Equal(t, "31/12/2099", got["valable_jusqu_au"])
 	assert.Equal(t, "Licence FFESSM de Hugo Bernard lue", step)
 	assert.Len(t, got, 2, "verdict and date only")
 
-	got, _ = tb.call(t, "licence_status", `{"numero":"A-13-000002"}`)
+	got, _ = tb.call(t, "comite_member_licence", `{"numero":"A-13-000002"}`)
 	assert.Equal(t, "non valide", got["etat"])
-	got, _ = tb.call(t, "licence_status", `{"numero":"A-13-999999"}`)
+	got, _ = tb.call(t, "comite_member_licence", `{"numero":"A-13-999999"}`)
 	assert.Equal(t, "introuvable", got["etat"])
-	got, _ = tb.call(t, "licence_status", `{"numero":"Hugo Bernard"}`)
+	got, _ = tb.call(t, "comite_member_licence", `{"numero":"Hugo Bernard"}`)
 	assert.Contains(t, got["erreur"], "numéro de licence attendu", "no name search through the number")
 	assert.Equal(t, "Registre FFESSM", tb.sources[len(tb.sources)-1].Label)
-	got, _ = tb.call(t, "licence_status", `{}`)
+	got, _ = tb.call(t, "comite_member_licence", `{}`)
 	assert.Contains(t, got["erreur"], "un seul des deux")
 
-	names := func() []string {
-		defs := tb.tools().Defs
-		out := make([]string, 0, len(defs))
-		for _, d := range defs {
-			out = append(out, d.Name)
-		}
-		return out
-	}
-	assert.Contains(t, names(), "licence_status")
-	e.srv.licences = nil
-	assert.NotContains(t, names(), "licence_status")
-	got, _ = tb.call(t, "licence_status", `{"numero":"A-13-000002"}`)
-	assert.Contains(t, got["erreur"], "non configuré")
+	_, off := toolEnv(t)
+	got, _ = off.call(t, "comite_member_licence", `{"numero":"A-13-000002"}`)
+	assert.Contains(t, got["erreur"], "outil inconnu", "no register, no tool")
 }
 
 func TestLicenceValidLastDay(t *testing.T) {
