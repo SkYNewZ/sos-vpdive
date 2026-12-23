@@ -51,7 +51,7 @@
 ## Inscriptions et adhésions
 - VPDive bloque une inscription dans trois cas : adhésion de la saison non renouvelée, certificat médical (CACI) de plus d'un an ou sans date, niveaux et aptitudes non renseignés. Si le dossier est complet, regarde la sortie : niveau minimum demandé, places restantes. Aucun import ne donne le CACI ni les niveaux : ils se vérifient dans la liste des membres de VPDive.
 - Une inscription ne compte qu'une fois réglée, en ligne ou avec le carnet, jamais sur place.
-- L'adhésion se refait chaque saison, en huit étapes qu'on ne peut pas sauter : adhésion, certificat médical, licences, documents, souscriptions, panier, préférences, validation. À l'étape des souscriptions, chaque ligne s'ajoute au panier à la main. Le panier s'ouvre au règlement après la validation du dossier par le club. Un dossier déjà réglé mais encore « En cours » reste à valider : ce n'est pas une anomalie. La campagne reste ouverte tant que la dernière étape n'est pas franchie.
+- L'adhésion se refait chaque saison, en huit étapes qu'on ne peut pas sauter : adhésion, certificat médical, licences, documents, souscriptions, panier, préférences, validation. À l'étape des souscriptions, chaque ligne s'ajoute au panier à la main. Le règlement se fait avant de soumettre le dossier à la validation du club. Un panier qui affiche « paiement possible après validation » est une anomalie. Un dossier déjà réglé mais encore « En cours » reste à valider : ce n'est pas une anomalie. La campagne reste ouverte tant que la dernière étape n'est pas franchie.
 - La licence se commande après le règlement ; il y faut l'adresse postale de l'adhérent.
 - Un champ obligatoire du profil en rouge et impossible à remplir est un bug connu de VPDive : le comité renseigne le champ à la place de l'adhérent.
 
@@ -74,3 +74,4 @@ Chemins à la suite de l'adresse du site VPDive du club :
 - Support de l'éditeur, nouveau ticket : /app/support/new
 - Questions fréquentes : /w/f-a-q
 - Tarifs : /w/tarifs
+- Calendrier des sorties : /app/activities

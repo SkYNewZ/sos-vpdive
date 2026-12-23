@@ -17,5 +17,5 @@ Si tu as déjà payé et que l'inscription reste en attente, envoie ta demande a
 1. Page Paiements, filtre sur le membre : chercher la ligne de la sortie.
 2. Ligne « À payer » : le règlement n'a pas abouti. Les paiements en ligne échouent parfois sans message. Le dire à l'adhérent et lui demander de recommencer.
 3. Ligne « Payé » : l'inscription est acquise. Vérifier qu'il figure bien parmi les inscrits de la sortie.
-4. S'il a un carnet avec du solde et que la sortie reste « à payer » : [À COMPLÉTER : manipulation pour régler une sortie avec le carnet, côté comité]
+4. S'il a un carnet avec du solde et que la sortie reste « à payer » : lui demander de la régler depuis son panier. Côté comité, « Actions », « Payer » ne propose pas le carnet (seulement « Virements » et « Autre ») : ne pas marquer la ligne payée, le carnet ne serait pas débité. Si son panier échoue, transmettre au trésorier.
 5. En cas de double paiement, ne rien rembourser soi-même : transmettre au trésorier.
