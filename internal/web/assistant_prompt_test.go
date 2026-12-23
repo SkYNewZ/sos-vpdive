@@ -26,7 +26,8 @@ func TestAssistantSystem(t *testing.T) {
 		"ne suppose jamais qu'il a été écrit aujourd'hui", "deposee_le", "couvre aussi ses invités",
 		"reste dans soldes à 0,00 €", "Cite le solde VPDive exactement", "pose le reste attendu", "lance comite_find_outings sur ce jour",
 		"action manuelle d'un membre du comité", "totaux_partiels", "repartie", "inhabituel", "cartes de plongées",
-		"### Constat", "### Écart et cause probable", "### À faire dans VPDive", "omets ce titre", "double débit", "celle du conjoint", "tarif carnet gardé sur une carte vide"} {
+		"### Constat", "### Écart et cause probable", "### À faire dans VPDive", "omets ce titre", "double débit", "celle du conjoint", "tarif carnet gardé sur une carte vide",
+		"captures d'écran : tu ne peux pas les ouvrir"} {
 		assert.Contains(t, sys, rule)
 	}
 	for _, gone := range []string{"Ne convertis jamais un solde", "n'additionne ni ne soustrais", "range la date du message",

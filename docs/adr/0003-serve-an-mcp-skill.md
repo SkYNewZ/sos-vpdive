@@ -3,7 +3,7 @@
 | Field    | Value |
 |----------|-------|
 | Date     | 2026-12-12 |
-| Status   | Accepted |
+| Status   | Accepted, amended by [ADR 0004](0004-share-the-club-rules-between-both-assistants.md): the skill also carries the club's rules and the pricing fiche |
 | Deciders | Owner |
 | Branch   | `feature/mcp-consent-and-skill` |
 
