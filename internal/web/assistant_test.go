@@ -496,7 +496,17 @@ func TestAssistantFreesTheSlotWhenTheResolverLeaves(t *testing.T) {
 	e, cookie := assistantEnv(t, stub, 50)
 	csrf := e.csrf(t, cookie, "/assistant")
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(100*time.Millisecond, cancel)
+	// Leave once the model is answering: a fixed delay may elapse before the
+	// question is even recorded on a loaded runner.
+	go func() {
+		defer cancel()
+		for range 1000 {
+			if len(stub.calls()) > 0 {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
 	e.askUntil(ctx, cookie, url.Values{"csrf": {csrf}, "text": {"Q"}})
 	var outcome string
 	require.NoError(t, e.db.QueryRowContext(context.Background(), `SELECT outcome FROM assistant_usage`).Scan(&outcome))
