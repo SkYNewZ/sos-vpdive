@@ -144,18 +144,20 @@ func TestToolMemberOutings(t *testing.T) {
 	assert.Equal(t, map[string]any{"du": "01/05/2026", "au": "31/05/2026"}, got["periode_lue"])
 }
 
-func TestToolMemberRequests(t *testing.T) {
+func TestToolListTicketsOfAPerson(t *testing.T) {
 	e, tb := toolEnv(t)
 	first := e.submitTicket(t, "hugo.bernard@example.org")
 	e.submitTicket(t, "hugo.bernard@example.org")
-	tb.call(t, "comite_find_member", `{"query":"Hugo Bernard"}`)
-	got, _ := tb.call(t, "comite_member_requests", `{"adherent":"hugo.bernard@example.org"}`)
+	e.submitTicket(t, "lea.martin@example.org")
+	got, step := tb.call(t, "comite_list_tickets", `{"email":"hugo.bernard@example.org"}`)
+	assert.Equal(t, "Demandes de hugo.bernard@example.org lues : 2 sur 2", step)
 	reqs := got["demandes"].([]any)
 	require.Len(t, reqs, 2)
 	assert.Contains(t, mustJSON(t, reqs), first.Ref)
 	assert.Contains(t, got["note"], "SMS")
-	assert.NotContains(t, got, "tronque")
-	assert.Contains(t, tb.sources[len(tb.sources)-1].Link, "/demandes/")
+	assert.Equal(t, false, got["has_more"])
+	require.Len(t, tb.sources, 2, "a link to each request of the person")
+	assert.Equal(t, assistant.Source{Label: first.Ref, Link: "/demandes/" + itoa(first.ID)}, tb.sources[1])
 }
 
 func TestToolOutings(t *testing.T) {
@@ -281,17 +283,17 @@ func TestToolSpansCarryNameAndOutcome(t *testing.T) {
 	assert.Equal(t, []string{"comite_find_member/ok", "unknown/refused", "comite_member_payments/refused", "comite_list_cancellations/canceled"}, toolSpans(spans))
 }
 
-// Lists are capped at maxLines, with a flag.
+// A page of requests stops at ticketsPageMax, whatever the call asks.
 func TestToolListsAreCapped(t *testing.T) {
 	e, tb := toolEnv(t)
-	for range maxLines + 1 {
+	for range ticketsPageMax + 1 {
 		_, err := e.deps.Tickets.Submit(context.Background(), newSubmission(t, "hugo.bernard@example.org"), nil)
 		require.NoError(t, err)
 	}
-	tb.call(t, "comite_find_member", `{"query":"Hugo Bernard"}`)
-	got, _ := tb.call(t, "comite_member_requests", `{"adherent":"hugo.bernard@example.org"}`)
-	assert.Len(t, got["demandes"], maxLines)
-	assert.Equal(t, true, got["tronque"])
+	got, _ := tb.call(t, "comite_list_tickets", `{"email":"hugo.bernard@example.org","limit":500}`)
+	assert.Len(t, got["demandes"], ticketsPageMax)
+	assert.Equal(t, true, got["has_more"])
+	assert.InDelta(t, ticketsPageMax+1, got["total"], 0)
 }
 
 // find_outings is capped like the other lists.
@@ -360,7 +362,8 @@ func TestToolDefsAreServed(t *testing.T) {
 		assert.NotContains(t, out, "outil inconnu", def.Name)
 	}
 	assert.ElementsMatch(t, []string{"comite_find_member", "comite_member_payments", "comite_member_outings", "comite_member_membership",
-		"comite_member_requests", "comite_find_outings", "comite_get_outing", "comite_list_cancellations", "read_fiche"}, names)
+		"comite_list_tickets", "comite_get_ticket", "comite_ticket_stats", "comite_find_outings", "comite_get_outing", "comite_list_cancellations",
+		"comite_list_memberships", "comite_list_anomalies", "comite_import_status", "read_fiche"}, names)
 }
 
 func mustJSON(t *testing.T, v any) string {
@@ -382,7 +385,7 @@ func TestToolResultsAreMaskedAcrossLineBreaks(t *testing.T) {
 			return tickets.Suggestion{Summary: "Résumé du modèle."}, true
 		})
 	require.NoError(t, err)
-	got, _ := tb.call(t, "comite_member_requests", `{"adherent":"hugo.bernard@example.org"}`)
+	got, _ := tb.call(t, "comite_list_tickets", `{"email":"hugo.bernard@example.org"}`)
 	text := mustJSON(t, got)
 	assert.Contains(t, text, "Question sur mon solde.")
 	assert.Contains(t, text, "[téléphone]")

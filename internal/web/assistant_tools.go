@@ -738,48 +738,6 @@ func (t *toolbox) outings(ctx context.Context, p assistant.Person, from, to time
 	return out, nil
 }
 
-// --- member_requests
-
-type requestJSON struct {
-	Ref       string `json:"ref"`
-	Categorie string `json:"categorie"`
-	Statut    string `json:"statut"`
-	Deposee   string `json:"deposee_le"`
-	Extrait   string `json:"extrait"`
-}
-
-type requestsResult struct {
-	Demandes []requestJSON `json:"demandes"`
-	Tronque  bool          `json:"tronque,omitempty"`
-	Note     string        `json:"note"`
-}
-
-func (c toolCall) memberRequests(ctx context.Context, in memberIn) (requestsResult, error) {
-	p, err := c.person(ctx, in.Adherent)
-	if err != nil {
-		return requestsResult{}, err
-	}
-	if p.Email == "" {
-		return requestsResult{Demandes: []requestJSON{}, Note: "pas d'adresse : personne connue par la campagne seulement"}, nil
-	}
-	rows, err := c.s.tickets.ByEmail(ctx, p.Email)
-	if err != nil {
-		return requestsResult{}, err
-	}
-	out := requestsResult{Demandes: []requestJSON{},
-		Note: "Seules les demandes déposées dans cet outil sont connues : SMS, mails et messages VPDive n'y sont pas."}
-	for _, r := range rows {
-		if len(out.Demandes) == maxLines {
-			out.Tronque = true
-			break
-		}
-		out.Demandes = append(out.Demandes, requestJSON{Ref: r.Ref, Categorie: c.s.tickets.Catalog.CategoryLabel(r.Category),
-			Statut: r.Status.Label(), Deposee: c.s.formatDate(r.SubmittedAt), Extrait: r.Excerpt})
-		c.t.addSource(assistant.Source{Label: r.Ref, Link: "/demandes/" + strconv.FormatInt(r.ID, 10)})
-	}
-	return out, nil
-}
-
 // --- member_membership
 
 // campaignEntryJSON is an entry of the « Adhésion » or « License » cell.
@@ -1031,6 +989,9 @@ var licenceEtat = map[licenceState]string{
 	licenceNone: "introuvable", licenceValid: "valide", licenceExpired: "non valide", licenceSeveral: "plusieurs",
 }
 
+// registerSource links to the page that searches the federation's register.
+var registerSource = assistant.Source{Label: "Registre FFESSM", Link: "/licences"}
+
 // licenceNumber is the form of a licence number: A-13-634166.
 var licenceNumber = regexp.MustCompile(`^[A-Za-z]{1,2}-\d{2}-\d+$`)
 
@@ -1069,7 +1030,7 @@ func (t *toolbox) licence(ctx context.Context, p *assistant.Person, numero strin
 		}
 		return licenceJSON{}, errLicenceUnreachable
 	}
-	t.addSource(assistant.Source{Label: "Registre FFESSM", Link: "/licences"})
+	t.addSource(registerSource)
 	sum := t.s.summarize(rows)
 	return licenceJSON{Etat: licenceEtat[sum.State], ValableJusquAu: sum.Until}, nil
 }

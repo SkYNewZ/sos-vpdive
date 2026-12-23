@@ -180,6 +180,7 @@ func TestMCPToolsRoundTripThroughSDKClient(t *testing.T) {
 	assert.Contains(t, got, "masquees")
 
 	got, _ = callTool(t, session, "comite_import_status", nil)
+	assert.Equal(t, "02/09/2026 à 12:00", got["maintenant"], "a client is given no date")
 	states := got["imports"].([]any)
 	require.Len(t, states, 6)
 	byType := map[string]map[string]any{}

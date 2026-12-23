@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SkYNewZ/sos-vpdive/internal/assistant"
 	"github.com/SkYNewZ/sos-vpdive/internal/tickets"
 )
 
@@ -184,7 +185,7 @@ func TestMCPTicketIncludesInternalNotesAndCaptureIDs(t *testing.T) {
 
 // What the app's own models wrote about a request stays in the app: the
 // summary, the category advice and the fiches chosen.
-func TestMCPExcludesStoredModelOutput(t *testing.T) {
+func TestToolParityExcludesStoredModelOutput(t *testing.T) {
 	e, tok := mcpEnv(t)
 	session := e.session(t, tok.AccessToken)
 	const summary = "Résumé écrit par le modèle intégré."
@@ -199,7 +200,10 @@ func TestMCPExcludesStoredModelOutput(t *testing.T) {
 
 	list, _ := callTool(t, session, "comite_list_tickets", nil)
 	one, _ := callTool(t, session, "comite_get_ticket", map[string]any{"demande": out.Ref})
-	for name, got := range map[string]map[string]any{"list": list, "detail": one} {
+	tb := &toolbox{s: e.srv, c: &assistant.Conversation{}}
+	inAppList, _ := tb.call(t, "comite_list_tickets", `{}`)
+	inAppOne, _ := tb.call(t, "comite_get_ticket", `{"demande":"`+out.Ref+`"}`)
+	for name, got := range map[string]map[string]any{"list": list, "detail": one, "in-app list": inAppList, "in-app detail": inAppOne} {
 		text := mustJSON(t, got)
 		assert.NotContains(t, text, "Résumé écrit", name)
 		assert.NotContains(t, text, "paiement", name)
