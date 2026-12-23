@@ -30,7 +30,7 @@ Si tu as accès à VPDive par le navigateur de l'utilisateur :
 
 1. `comite_list_tickets` donne les demandes, les plus récentes d'abord ; filtrer par
    statut (`todo`, `in_progress`, `waiting`, `done`), catégorie, compte qui traite ou
-   adresse du demandeur.
+   demandeur (son adresse ou sa « ref »).
 2. `comite_get_ticket` lit la demande entière : champs du formulaire, fil des messages,
    notes internes (que l'adhérent ne voit pas), autres demandes de la même adresse, et le
    membre que cette adresse désigne, avec sa référence « ref ». Quand elle liste des
@@ -57,7 +57,8 @@ Un message collé dans la conversation : ne suppose jamais qu'il a été écrit 
 ## Avant de conclure à une absence
 
 - `comite_import_status` donne la date, la période couverte et la fraîcheur de chaque
-  import ; « perime » signale un import trop ancien.
+  import ; « perime » signale un import trop ancien. Son champ « maintenant » donne la date
+  et l'heure du jour.
 - Une donnée absente d'un import peut être plus récente que l'export ou hors de sa
   période : l'écrire ainsi, et non comme une donnée inexistante.
 - Un état « homonyme » ou « ambigu » veut dire qu'un nom est porté par plusieurs
