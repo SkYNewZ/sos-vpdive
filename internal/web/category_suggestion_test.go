@@ -123,8 +123,10 @@ func TestCategorySuggestionIsCommitteeOnly(t *testing.T) {
 	assert.NotContains(t, page, "dismiss_category_suggestion")
 	tb := &toolbox{s: e.srv, c: &assistant.Conversation{}}
 	e.importMembers(t, "members_valid.xlsx")
-	got, _ := tb.call(t, "comite_member_requests", `{"adherent":"lea.martin@example.org"}`)
-	payload := mustJSON(t, got)
+	list, _ := tb.call(t, "comite_list_tickets", `{"email":"lea.martin@example.org"}`)
+	require.Len(t, list["demandes"], 1)
+	detail, _ := tb.call(t, "comite_get_ticket", `{"demande":"`+itoa(id)+`"}`)
+	payload := mustJSON(t, list) + mustJSON(t, detail)
 	assert.NotContains(t, payload, "suggested_category")
 	assert.NotContains(t, payload, "SuggestedCategory")
 	assert.NotContains(t, payload, "Inscription à une activité")

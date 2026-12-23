@@ -297,16 +297,17 @@ func TestToolFindMemberInTheCampaign(t *testing.T) {
 
 // Design 2026-10-20 « Assistant »: a tool that needs an address answers a
 // campaign-only person normally; an error would end the whole answer.
-func TestToolMemberRequestsOfACampaignPerson(t *testing.T) {
+func TestToolListTicketsOfACampaignPerson(t *testing.T) {
 	e, tb := toolEnv(t)
 	e.importCampaign(t)
+	e.submitTicket(t, "hugo.bernard@example.org")
 	tb.call(t, "comite_find_member", `{"query":"Max Roux"}`)
 	got, _ := tb.call(t, "comite_member_membership", `{"adherent":"`+tb.c.People[0].Ref+`"}`)
 	assert.Equal(t, "ok", got["etat"])
-	got, step := tb.call(t, "comite_member_requests", `{"adherent":"`+tb.c.People[0].Ref+`"}`)
-	assert.Equal(t, "pas d'adresse : personne connue par la campagne seulement", got["note"])
+	got, step := tb.call(t, "comite_list_tickets", `{"email":"`+tb.c.People[0].Ref+`"}`)
+	assert.Contains(t, got["note"], "sans adresse mail")
 	assert.Empty(t, got["demandes"])
-	assert.Equal(t, "Demandes de Max Roux lues", step)
+	assert.Equal(t, "Demandes de Max Roux lues : 0 sur 0", step)
 }
 
 // importCampaignSheet stores a campaign export built from rows under the

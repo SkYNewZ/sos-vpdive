@@ -56,18 +56,18 @@ func (s *Server) clubTools(add func(tool, error)) {
 		return "Sorties annulées lues"
 	}, toolCall.listCancellations))
 
-	add(defineTool(s, toolSpec{Name: "comite_list_memberships", Title: "Suivi des adhésions", Scope: scopeRead, Only: surfaceMCP,
-		Description: "Toutes les personnes de la campagne d'adhésion VPDive de la saison, triées par nom, rangées en trois sections : « a-valider » (adhésion et licence réglées, dossier pas encore validé dans VPDive), « valides » (dossier validé ; « impaye » signale une adhésion ou une licence non réglée) et « incomplets » (une seule des deux réglée, ou au panier sans paiement). « section » limite la liste à l'une d'elles. « invites » compte les personnes sans adhésion ni licence, absentes de la liste. Pagination par « limit » (200 par défaut, 500 au plus) et « offset » ; « total » compte les personnes de la sélection."}, func(_ toolCall, _ listMembershipsIn, out membershipsResult) string {
+	add(defineTool(s, toolSpec{Name: "comite_list_memberships", Title: "Suivi des adhésions", Scope: scopeRead,
+		Description: "Toutes les personnes de la campagne d'adhésion VPDive de la saison, triées par nom, rangées en trois sections : « a-valider » (adhésion et licence réglées, dossier pas encore validé dans VPDive), « valides » (dossier validé ; « impaye » signale une adhésion ou une licence non réglée) et « incomplets » (une seule des deux réglée, ou au panier sans paiement). « section » limite la liste à l'une d'elles. « invites » compte les personnes sans adhésion ni licence, absentes de la liste. Pagination par « limit » (100 par défaut et au plus) et « offset » ; « total » compte les personnes de la sélection."}, func(_ toolCall, _ listMembershipsIn, out membershipsResult) string {
 		return "Suivi des adhésions : " + plural(len(out.Personnes), "personne lue", "personnes lues")
 	}, toolCall.listMemberships))
 
-	add(defineTool(s, toolSpec{Name: "comite_list_anomalies", Title: "Paiements à vérifier", Scope: scopeRead, Only: surfaceMCP,
-		Description: "Lignes de paiement que le trésorier doit regarder, de la plus ancienne à la plus récente : celles que Mollie a encaissées et que VPDive ne compte pas comme soldées, et les paiements partiels de l'export VPDive. Pour chacune : la personne quand la liste des membres permet de l'identifier, la date, le produit, la prestation, le montant. « masquees » compte les lignes que le comité a déjà écartées à la main ; elles ne sont pas listées."}, func(_ toolCall, _ noInput, out anomaliesResult) string {
+	add(defineTool(s, toolSpec{Name: "comite_list_anomalies", Title: "Paiements à vérifier", Scope: scopeRead,
+		Description: "Lignes de paiement que le trésorier doit regarder, de la plus ancienne à la plus récente : celles que Mollie a encaissées et que VPDive ne compte pas comme soldées, et les paiements partiels de l'export VPDive. Pour chacune : la personne quand la liste des membres permet de l'identifier, la date, le produit, la prestation, le montant. 100 lignes au plus : « tronque » signale une suite, à lire sur la page « Paiements à vérifier » du site du comité ; « resume » les compte toutes. « masquees » compte les lignes que le comité a déjà écartées à la main ; elles ne sont pas listées."}, func(_ toolCall, _ noInput, out anomaliesResult) string {
 		return "Paiements à vérifier : " + plural(len(out.AVerifier), "ligne lue", "lignes lues")
 	}, toolCall.listAnomalies))
 
-	add(defineTool(s, toolSpec{Name: "comite_import_status", Title: "État des imports", Scope: scopeRead, Only: surfaceMCP,
-		Description: "État de chacun des six imports de VPDive (liste des membres, paiements, encaissements Mollie, calendrier, cartes de plongées, campagne d'adhésion) : date du dernier import, auteur (un compte du comité, ou « script » pour l'import automatique), période couverte, nombre de lignes, âge maximal avant rappel et « perime » quand il est dépassé. « passages » liste les 10 derniers passages des 30 derniers jours, réussis ou non, avec leur résultat : « imported » (données remplacées), « unchanged » (fichier identique au précédent), « refused » (fichier refusé par l'outil) ou « failed » (le script n'a pas pu lire VPDive ou envoyer le fichier)."}, func(toolCall, noInput, importsResult) string {
+	add(defineTool(s, toolSpec{Name: "comite_import_status", Title: "État des imports", Scope: scopeRead,
+		Description: "Date et heure actuelles (« maintenant »), et état de chacun des six imports de VPDive (liste des membres, paiements, encaissements Mollie, calendrier, cartes de plongées, campagne d'adhésion) : date du dernier import, auteur (un compte du comité, ou « script » pour l'import automatique), période couverte, nombre de lignes, âge maximal avant rappel et « perime » quand il est dépassé. « passages » liste les 10 derniers passages des 30 derniers jours, réussis ou non, avec leur résultat : « imported » (données remplacées), « unchanged » (fichier identique au précédent), « refused » (fichier refusé par l'outil) ou « failed » (le script n'a pas pu lire VPDive ou envoyer le fichier)."}, func(toolCall, noInput, importsResult) string {
 		return "État des imports lu"
 	}, toolCall.importStatus))
 }
@@ -79,7 +79,7 @@ func (s *Server) licenceTools(add func(tool, error)) {
 		return "Licence FFESSM de " + cmp.Or(c.t.who, "licence "+in.Numero) + " lue"
 	}, toolCall.memberLicence))
 
-	add(defineTool(s, toolSpec{Name: "comite_search_licences", Title: "Chercher dans le registre FFESSM", Scope: scopeRead, Only: surfaceMCP,
+	add(defineTool(s, toolSpec{Name: "comite_search_licences", Title: "Chercher dans le registre FFESSM", Scope: scopeRead,
 		Description: "Cherche des licenciés dans le registre de la fédération (FFESSM), interrogé en direct, par nom et prénom (dans un ordre ou l'autre), numéro de licence ou adresse mail complète : 3 caractères au moins, 10 résultats au plus. Le registre couvre tous les clubs et compte beaucoup d'homonymes : le club de chaque résultat aide à les distinguer. Renvoie le numéro, le nom, le club, le dernier jour de validité et si la licence est valide aujourd'hui ; ni date de naissance ni coordonnées. 30 recherches par heure au plus, avec comite_member_licence."}, func(_ toolCall, in searchLicencesIn, out licenceSearchResult) string {
 		return "Registre FFESSM, « " + strings.TrimSpace(in.Query) + " » : " + plural(len(out.Resultats), "licencié", "licenciés")
 	}, toolCall.searchLicences))
@@ -242,6 +242,7 @@ func (c toolCall) searchLicences(ctx context.Context, in searchLicencesIn) (lice
 	case err != nil:
 		return licenceSearchResult{}, refusalError("le registre de la FFESSM ne répond pas : réessaie dans un moment")
 	}
+	c.t.addSource(registerSource)
 	out := licenceSearchResult{Resultats: make([]licenceFound, 0, len(rows))}
 	for _, r := range rows {
 		out.Resultats = append(out.Resultats, licenceFound{Numero: r.Number, Nom: r.Name, Club: r.Club,
@@ -288,7 +289,7 @@ func (c toolCall) listCancellations(ctx context.Context, _ noInput) (cancellatio
 
 type listMembershipsIn struct {
 	Section string `json:"section,omitempty" jsonschema:"Limite la liste à une section : a-valider, valides ou incomplets. Sans valeur : les trois."`
-	Limit   int    `json:"limit,omitempty"   jsonschema:"Nombre de personnes renvoyées : 200 par défaut, 500 au plus."`
+	Limit   int    `json:"limit,omitempty"   jsonschema:"Nombre de personnes renvoyées : 100 par défaut et au plus."`
 	Offset  int    `json:"offset,omitempty"  jsonschema:"Nombre de personnes à sauter depuis le début de la sélection : 0 par défaut."`
 }
 
@@ -311,18 +312,15 @@ type membershipsResult struct {
 	Invites   int                  `json:"invites"         jsonschema:"Personnes de la campagne sans adhésion ni licence : absentes des trois sections."`
 }
 
-// Page sizes of comite_list_memberships.
-const (
-	membershipsPage    = 200
-	membershipsPageMax = 500
-)
+// membershipsPage is the most people a page of comite_list_memberships holds.
+const membershipsPage = 100
 
 func (c toolCall) listMemberships(ctx context.Context, in listMembershipsIn) (membershipsResult, error) {
 	d, err := c.s.memberships(ctx)
 	if err != nil {
 		return membershipsResult{}, err
 	}
-	out := membershipsResult{Import: c.s.stateOf(d.Import, d.Imported), Etat: blockState[payments.BlockLines], Invites: d.Invited, Personnes: []campaignPersonJSON{}}
+	out := membershipsResult{Import: c.t.importSource(imports.Campaign, c.s.stateOf(d.Import, d.Imported)), Etat: blockState[payments.BlockLines], Invites: d.Invited, Personnes: []campaignPersonJSON{}}
 	switch {
 	case !d.Imported:
 		out.Etat = blockState[payments.BlockNoLines]
@@ -345,7 +343,7 @@ func (c toolCall) listMemberships(ctx context.Context, in listMembershipsIn) (me
 	if in.Section != "" && !known {
 		return membershipsResult{}, refusalError("section inconnue : a-valider, valides ou incomplets")
 	}
-	limit, offset, problem := pageOf(in.Limit, in.Offset, membershipsPage, membershipsPageMax)
+	limit, offset, problem := pageOf(in.Limit, in.Offset, membershipsPage, membershipsPage)
 	if problem != nil {
 		return membershipsResult{}, problem
 	}
@@ -353,6 +351,7 @@ func (c toolCall) listMemberships(ctx context.Context, in listMembershipsIn) (me
 	if shown, more := pageSlice(all, limit, offset); len(shown) > 0 {
 		out.Personnes, out.HasMore = shown, more
 	}
+	c.t.addSource(assistant.Source{Label: "Suivi des adhésions", Link: "/adhesions"})
 	return out, nil
 }
 
@@ -396,11 +395,12 @@ type anomalyJSON struct {
 }
 
 type anomaliesResult struct {
-	ImportVPDive importState   `json:"import_vpdive"    jsonschema:"État de l'import des paiements VPDive, d'où viennent les paiements partiels."`
-	ImportMollie importState   `json:"import_mollie"    jsonschema:"État de l'import des encaissements Mollie, d'où viennent les lignes non soldées."`
-	Resume       string        `json:"resume,omitempty" jsonschema:"Décompte des lignes à vérifier par signal, en une phrase ; absent quand il n'y en a aucune."`
-	AVerifier    []anomalyJSON `json:"a_verifier"       jsonschema:"Lignes à vérifier, de la plus ancienne à la plus récente."`
-	Masquees     int           `json:"masquees"         jsonschema:"Nombre de lignes que le comité a écartées à la main : elles ne sont pas listées."`
+	ImportVPDive importState   `json:"import_vpdive"     jsonschema:"État de l'import des paiements VPDive, d'où viennent les paiements partiels."`
+	ImportMollie importState   `json:"import_mollie"     jsonschema:"État de l'import des encaissements Mollie, d'où viennent les lignes non soldées."`
+	Resume       string        `json:"resume,omitempty"  jsonschema:"Décompte de toutes les lignes à vérifier par signal, listées ou non, en une phrase ; absent quand il n'y en a aucune."`
+	AVerifier    []anomalyJSON `json:"a_verifier"        jsonschema:"Lignes à vérifier, de la plus ancienne à la plus récente, 100 au plus."`
+	Tronque      bool          `json:"tronque,omitempty" jsonschema:"Vrai quand il y a plus de 100 lignes à vérifier : les plus récentes manquent, « resume » les compte toutes."`
+	Masquees     int           `json:"masquees"          jsonschema:"Nombre de lignes que le comité a écartées à la main : elles ne sont pas listées."`
 }
 
 // signalLabel names why a line is to check.
@@ -415,11 +415,11 @@ func (c toolCall) listAnomalies(ctx context.Context, _ noInput) (anomaliesResult
 		return anomaliesResult{}, err
 	}
 	unsettled, partial := payments.Tally(open)
-	out := anomaliesResult{Resume: checksSummary(unsettled, partial), AVerifier: make([]anomalyJSON, 0, len(open)), Masquees: len(masked)}
+	out := anomaliesResult{Resume: checksSummary(unsettled, partial), AVerifier: make([]anomalyJSON, 0, min(len(open), maxLines)), Tronque: len(open) > maxLines, Masquees: len(masked)}
 	if out.ImportVPDive, out.ImportMollie, err = c.t.paymentImports(ctx); err != nil {
 		return anomaliesResult{}, err
 	}
-	for _, k := range open {
+	for _, k := range open[:min(len(open), maxLines)] {
 		j := anomalyJSON{Signal: signalLabel[k.Signal], Personne: k.Person.Name, Homonyme: k.Person.Shared, Date: c.s.formatDate(k.Date),
 			Produit: k.Product, Prestation: k.Service, Montant: euros(k.Amount)}
 		if k.Signal == payments.SignalPartial {
@@ -427,6 +427,7 @@ func (c toolCall) listAnomalies(ctx context.Context, _ noInput) (anomaliesResult
 		}
 		out.AVerifier = append(out.AVerifier, j)
 	}
+	c.t.addSource(assistant.Source{Label: "Paiements à vérifier", Link: "/anomalies"})
 	return out, nil
 }
 
@@ -455,7 +456,8 @@ type importJSON struct {
 }
 
 type importsResult struct {
-	Imports []importJSON `json:"imports" jsonschema:"Un état par export de VPDive."`
+	Maintenant string       `json:"maintenant" jsonschema:"Date et heure actuelles du serveur, heure de Paris, JJ/MM/AAAA HH:MM."`
+	Imports    []importJSON `json:"imports"    jsonschema:"Un état par export de VPDive."`
 }
 
 // mcpRuns is how many runs of an export comite_import_status lists.
@@ -464,7 +466,7 @@ const mcpRuns = 10
 func (c toolCall) importStatus(ctx context.Context, _ noInput) (importsResult, error) {
 	s := c.s
 	ages := s.importAges()
-	out := importsResult{Imports: make([]importJSON, 0, len(ages))}
+	out := importsResult{Maintenant: s.now().In(s.paris).Format(dateTimeFormat), Imports: make([]importJSON, 0, len(ages))}
 	since := s.now().AddDate(0, 0, -journalDays)
 	for _, a := range ages {
 		info, ok, err := imports.Last(ctx, s.db, a.kind)
@@ -484,5 +486,6 @@ func (c toolCall) importStatus(ctx context.Context, _ noInput) (importsResult, e
 		}
 		out.Imports = append(out.Imports, j)
 	}
+	c.t.addSource(assistant.Source{Label: "Imports", Link: importsPath})
 	return out, nil
 }
