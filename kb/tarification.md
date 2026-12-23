@@ -58,9 +58,9 @@ Pour une carte achetée jusqu'au 31/12/2026, deux plans leur sont réservés :
 | « Si membre actif, carnet à prix réduit » | Carte 10 plongées niveau 3 et + | 220 € pour un achat jusqu'au 31/12/2026 ; la carte crédite quand même 250 € |
 | « Plongée avec carnet membre actif », une fois cette carte achetée | Plongée unitaire N1 et N2, Plongée unitaire N3 et + | 0 € |
 
-Une fois cette carte achetée, un membre actif paie donc 0 € chacune de ses propres plongées, quel qu'en soit le type. Le reste attendu sur sa carte est son crédit de 250 €, moins les autres produits réglés avec, comme les plongées de ses invités. Une demande qui le concerne porte le plus souvent sur ses autres produits : ses invités, les baptêmes qu'il encadre, un supplément distance. Une carte achetée jusqu'au 31/12/2026 garde son crédit après cette date.
+Une fois cette carte achetée, un membre actif paie donc 0 € chacune de ses propres plongées, quel qu'en soit le type. Le reste attendu sur sa carte est son crédit de 250 €, moins les autres produits réglés avec, comme les plongées de ses invités. Une demande qui le concerne porte le plus souvent sur ses autres produits : ses invités, les baptêmes qu'il encadre, un supplément distance.
 
-À partir du 01/01/2027, le membre actif paie 280 €, par un produit dédié que VPDive ouvre à la seule section « Membres actifs », un achat par saison. Ce n'est plus du prépayé : il n'y a plus d'avoir à gérer, donc pas de reste attendu à calculer. Deux points sont à confirmer avec le trésorier : ce qu'un membre actif paie alors pour chacune de ses propres plongées, et comment se règlent les produits de ses invités.
+À partir du 01/01/2027, le membre actif paie 280 €, par un produit dédié que VPDive ouvre à la seule section « Membres actifs », un achat par saison. Ce n'est plus du prépayé : il n'y a plus d'avoir à gérer, donc pas de reste attendu à calculer. Trois points sont à confirmer avec le trésorier : ce qu'un membre actif paie alors pour chacune de ses propres plongées, comment se règlent les produits de ses invités, et ce que devient le crédit restant d'une carte achetée jusqu'au 31/12/2026.
 
 Avec une carte achetée jusqu'au 31/12/2026, un résolveur ou un administrateur VPDive met lui-même dans le panier du membre actif les produits de ses invités :
 

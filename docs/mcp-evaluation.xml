@@ -51,7 +51,7 @@
     <answer>31/12/2026</answer>
   </qa_pair>
   <qa_pair>
-    <question>Pour la carte 10 plongées de hugo.bernard@example.org, quel est le reste attendu d'après les tarifs du club, sans tenir compte du changement de prix ? Réponds par le montant en euros.</question>
+    <question>Pour la carte 10 plongées de hugo.bernard@example.org, que resterait-il en partant du montant que cette carte crédite d'après les tarifs du club, moins les débits enregistrés et plus les recrédits, tels qu'ils figurent dans les données, sans tenir compte du changement de prix ? Réponds par le montant en euros.</question>
     <answer>258,00 €</answer>
   </qa_pair>
   <qa_pair>

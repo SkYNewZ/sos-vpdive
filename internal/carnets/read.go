@@ -78,7 +78,7 @@ func (v View) Partial() bool { return v.Unread > 0 }
 
 // Block is the « Cartes VPDive » block of a request page: the requester's
 // cards as the latest push gave them, read (design §6). Never shown to
-// members; the assistant reads it, masked, through member_payments.
+// members; the assistant reads it, masked, through comite_member_payments.
 type Block struct {
 	State  payments.BlockState
 	Import imports.Info // the latest push

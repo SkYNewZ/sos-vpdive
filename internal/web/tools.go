@@ -86,8 +86,15 @@ func defineTool[In, Out any](s *Server, spec toolSpec, step func(toolCall, In, O
 				in     In
 				fields map[string]any
 			)
-			if json.Unmarshal(input, &fields) != nil || resolved.Validate(fields) != nil || json.Unmarshal(input, &in) != nil {
-				return nil, refused, refusalError("paramètres invalides : ils ne suivent pas le schéma de l'outil")
+			err := json.Unmarshal(input, &fields)
+			if err == nil {
+				err = resolved.Validate(fields)
+			}
+			if err == nil {
+				err = json.Unmarshal(input, &in)
+			}
+			if err != nil {
+				return nil, refused, refusalError("paramètres invalides : " + err.Error())
 			}
 			out, err := run(c, ctx, in)
 			if err != nil {
@@ -138,11 +145,15 @@ func personHandle(p assistant.Person) string {
 	return campaignHandle + base64.RawURLEncoding.EncodeToString(p.NameHash)
 }
 
-// person reads a handle back and notes whom the call reads.
+// person reads a handle back and notes whom the call reads, in the Dossier too.
 func (c toolCall) person(ctx context.Context, handle string) (assistant.Person, error) {
 	p, err := c.lookup(ctx, handle)
+	if err != nil {
+		return assistant.Person{}, err
+	}
 	c.t.who = p.Name
-	return p, err
+	c.t.found(p)
+	return p, nil
 }
 
 // lookup reads a handle back. Nothing is kept between calls: the member or

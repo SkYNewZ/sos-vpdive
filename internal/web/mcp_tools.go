@@ -377,8 +377,9 @@ func pageOf(limit, offset, def, maximum int) (int, int, error) {
 
 // pageSlice is the slice of all a page request shows, and whether more follows.
 func pageSlice[T any](all []T, limit, offset int) ([]T, bool) {
-	shown := all[min(offset, len(all)):min(offset+limit, len(all))]
-	return shown, offset+len(shown) < len(all)
+	rest := all[min(offset, len(all)):]
+	shown := rest[:min(limit, len(rest))]
+	return shown, len(shown) < len(rest)
 }
 
 // --- payments to check

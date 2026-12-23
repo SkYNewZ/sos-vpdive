@@ -141,31 +141,34 @@ var errMaskJSON = errors.New("mask JSON: malformed document")
 
 // The keys whose string values are system ids the tools return and take
 // back: no person writes them, and an outing id's dashes could pass for IBAN
-// groups. A person's ref may be their address: a trace masks it.
+// groups. A person's ref may be their address, which has to come back whole
+// to be looked up, a phone number as its local part included: a trace masks it.
 var (
 	idKeys    = []string{`"id"`, `"ref"`}
 	traceKeys = []string{`"id"`}
 )
 
-// MaskJSON applies Mask to every string value of a JSON document but the
-// ids, its addresses numbered across the document; it comes back otherwise as
-// written: keys, numbers and order are untouched. It masks what the strings
+// MaskJSON applies Mask to every key and string value of a JSON document, its
+// addresses numbered across the document, but the ids that hold no address: a
+// model writes the arguments of its calls and may put an address anywhere. The
+// document comes back otherwise as written: numbers and order are untouched. It masks what the strings
 // say, not how they are encoded: in JSON a newline is a backslash and an n,
 // an angle bracket a backslash and u003c, and either sticks to the number or
 // the address after it, which Mask would then miss or misread.
 func MaskJSON(doc []byte) ([]byte, error) {
 	var emails []string
-	return maskJSON(doc, traceKeys, func(value string) string {
+	return maskJSON(doc, traceKeys, true, func(value string) string {
 		value, emails = mask(value, emails)
 		return value
 	})
 }
 
 // MaskJSONNumbers is MaskJSON with MaskNumbers: addresses and refs stay.
-func MaskJSONNumbers(doc []byte) ([]byte, error) { return maskJSON(doc, idKeys, MaskNumbers) }
+func MaskJSONNumbers(doc []byte) ([]byte, error) { return maskJSON(doc, idKeys, false, MaskNumbers) }
 
-// maskJSON rewrites every string value of doc but those of ids with mask.
-func maskJSON(doc []byte, ids []string, mask func(string) string) ([]byte, error) {
+// maskJSON rewrites every string value of doc but those of ids with mask. In a
+// trace it rewrites the keys too, and an id that holds an address.
+func maskJSON(doc []byte, ids []string, trace bool, mask func(string) string) ([]byte, error) {
 	out := make([]byte, 0, len(doc))
 	keep := false // the next string is the value of an id key
 	for i := 0; i < len(doc); {
@@ -187,25 +190,40 @@ func maskJSON(doc []byte, ids []string, mask func(string) string) ([]byte, error
 		literal := doc[i : end+1]
 		i = end + 1
 		if next := bytes.TrimLeft(doc[i:], " \t\r\n"); len(next) > 0 && next[0] == ':' {
-			out = append(out, literal...) // a key
+			key := literal
+			if trace {
+				var err error
+				if key, err = maskLiteral(literal, mask); err != nil {
+					return nil, err
+				}
+			}
+			out = append(out, key...)
 			value := bytes.TrimLeft(next[1:], " \t\r\n")
 			keep = slices.Contains(ids, string(literal)) && len(value) > 0 && value[0] == '"'
 			continue
 		}
-		var value string
-		if err := json.Unmarshal(literal, &value); err != nil {
-			return nil, errMaskJSON
-		}
-		if keep {
-			keep = false
-			out = append(out, literal...)
-			continue
-		}
-		masked, err := json.Marshal(mask(value))
+		masked, err := maskLiteral(literal, mask)
 		if err != nil {
-			return nil, errMaskJSON
+			return nil, err
 		}
+		if keep && (!trace || !bytes.Contains(masked, []byte("[email "))) {
+			masked = literal
+		}
+		keep = false
 		out = append(out, masked...)
 	}
 	return out, nil
+}
+
+// maskLiteral is a JSON string rewritten with mask.
+func maskLiteral(literal []byte, mask func(string) string) ([]byte, error) {
+	var value string
+	if err := json.Unmarshal(literal, &value); err != nil {
+		return nil, errMaskJSON
+	}
+	masked, err := json.Marshal(mask(value))
+	if err != nil {
+		return nil, errMaskJSON
+	}
+	return masked, nil
 }

@@ -26,8 +26,8 @@ const (
 
 // Block is the « Paiements VPDive » block of a request page: what the last
 // import says of the requester, never shown to members. The committee
-// assistant reads it, masked, through its member_payments and
-// member_outings tools.
+// assistant reads it, masked, through its comite_member_payments and
+// comite_member_outings tools.
 type Block struct {
 	State     BlockState
 	Import    imports.Info // the payments import in place

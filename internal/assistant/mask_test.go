@@ -214,16 +214,16 @@ func TestMaskJSON(t *testing.T) {
 	out, err := MaskJSON([]byte(doc))
 	require.NoError(t, err)
 	//nolint:testifylint // the exact text is the point: key order, number text and escapes, which JSONEq ignores
-	assert.Equal(t, `{"0612345678":"cle","n":12,"prix":1.50e2,"ok":true,"rien":null,`+
+	assert.Equal(t, `{"[téléphone]":"cle","n":12,"prix":1.50e2,"ok":true,"rien":null,`+
 		`"liste":["a\n[téléphone]","b\n[iban]"],`+
 		`"note":"\u003c[email 1]\u003e et \"Hugo\" \\ [téléphone]","ré":{"x":"[email 2]"}}`, string(out),
-		"keys, numbers and order as written, strings masked and encoded again")
+		"numbers and order as written, keys and strings masked and encoded again")
 	assert.True(t, json.Valid(out))
 
 	spaced, err := MaskJSON([]byte("{ \"0612345678\" : \"0612345678\" }"))
 	require.NoError(t, err)
 	//nolint:testifylint // the exact text is the point: the spaces around the colon, which JSONEq ignores
-	assert.Equal(t, "{ \"0612345678\" : \"[téléphone]\" }", string(spaced), "a key is told by its colon, spaces apart")
+	assert.Equal(t, "{ \"[téléphone]\" : \"[téléphone]\" }", string(spaced), "a key is told by its colon, spaces apart")
 }
 
 // Review: the model hands the tools' ids back to them, and an outing id
@@ -289,4 +289,8 @@ func TestMaskJSONHidesRefs(t *testing.T) {
 	got, err := MaskJSON([]byte(`{"ref":"lea@example.org","id":"AB12-3456-7890-1234-5678"}`))
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"ref":"[email 1]","id":"AB12-3456-7890-1234-5678"}`, string(got))
+
+	got, err = MaskJSON([]byte(`{"id":"lea@example.org","hugo@example.org":"x"}`))
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"id":"[email 1]","[email 2]":"x"}`, string(got), "arguments a model made up")
 }

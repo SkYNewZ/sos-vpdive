@@ -274,7 +274,8 @@ address or `campagne:` and their name hash, looked up again at each call.
 The server also serves one skill, `skill://sos-vpdive-comite/SKILL.md`, through
 the beta Skills over MCP extension (`io.modelcontextprotocol/skills`, ADR 0003):
 `internal/web/SKILL.md`, embedded, with `skills/list` and `skills/get`. It
-describes the committee's workflows with the existing tools and nothing else;
+describes the committee's workflows with the existing tools, then the shared
+rules and the pricing fiche (ADR 0004);
 `TestMCPSkillNamesOnlyExistingTools` fails when a tool is added, renamed or
 missing from it. The rule below on descriptions binds the tools; the skill is
 the one place that lays out workflows. Its only fiche is the pricing one.

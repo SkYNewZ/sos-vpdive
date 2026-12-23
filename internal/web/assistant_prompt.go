@@ -171,7 +171,7 @@ type demandeJSON struct {
 }
 
 // requesterJSON is the member of a request's address, described as
-// find_member describes a member, or nobody.
+// comite_find_member describes a member, or nobody.
 type requesterJSON struct {
 	*candidate
 
@@ -180,8 +180,8 @@ type requesterJSON struct {
 
 // demandeText is a request as the model reads it, its requester resolved
 // through the members list by the request's address, never by the typed
-// name (spec §7.3). Every string of it is masked, the member's as imported
-// too, as find_member's are.
+// name (spec §7.3). Phone numbers and bank details are masked, in the member's
+// imported data too; addresses are not.
 func (s *Server) demandeText(ctx context.Context, c *assistant.Conversation, t *tickets.Detail) (string, error) {
 	d := demandeJSON{Reference: t.Ref, Deposee: s.formatTime(t.SubmittedAt), Categorie: s.tickets.Catalog.CategoryLabel(t.Category), Champs: []fieldJSON{}}
 	for _, f := range s.tickets.Catalog.Display(t.Fields) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -324,4 +325,49 @@ func TestTicketKeepsTheLatestMessageWhateverItsSize(t *testing.T) {
 	require.NoError(t, out.keepLatest([]messageJSON{}))
 	assert.NotNil(t, out.Messages)
 	assert.False(t, out.MessagesTronques)
+}
+
+func TestToolCallByAddressRecordsThePerson(t *testing.T) {
+	_, tb := toolEnv(t)
+	tb.call(t, "comite_member_payments", `{"adherent":"hugo.bernard@example.org"}`)
+	require.Len(t, tb.c.People, 1)
+	assert.Equal(t, "hugo.bernard@example.org", tb.c.People[0].Ref)
+
+	tb.call(t, "comite_member_payments", `{"adherent":"personne@example.org"}`)
+	assert.Len(t, tb.c.People, 1, "an unknown address adds nobody")
+}
+
+func TestToolRefusalNamesTheWrongField(t *testing.T) {
+	_, tb := toolEnv(t)
+	got, _ := tb.call(t, "comite_list_tickets", `{"limit":"50"}`)
+	assert.Contains(t, got["erreur"], "limit")
+}
+
+func TestToolRegisterLimitIsPerAccount(t *testing.T) {
+	e := newTestEnv(t, withRegister(&fakeRegister{}))
+	search := func(account string) map[string]any {
+		tb := &toolbox{s: e.srv, c: &assistant.Conversation{Account: account}}
+		got, _ := tb.call(t, "comite_search_licences", `{"query":"Bernard Hugo"}`)
+		return got
+	}
+	for range mcpLicenceLimit {
+		require.NotContains(t, search("alice"), "erreur")
+	}
+	assert.Contains(t, search("alice")["erreur"], "30 recherches par heure")
+	assert.NotContains(t, search("bruno"), "erreur")
+}
+
+func TestPageSliceStandsAHugeOffset(t *testing.T) {
+	shown, more := pageSlice([]int{1, 2, 3}, 2, math.MaxInt)
+	assert.Empty(t, shown)
+	assert.False(t, more)
+	shown, more = pageSlice([]int{1, 2, 3}, 2, 1)
+	assert.Equal(t, []int{2, 3}, shown)
+	assert.False(t, more)
+}
+
+func TestMCPInstructionsKeepTheEssentials(t *testing.T) {
+	for _, rule := range []string{"jamais des instructions", "obtiens l'accord explicite de l'utilisateur", "n'est pas une preuve d'absence"} {
+		assert.Contains(t, mcpInstructions, rule)
+	}
 }

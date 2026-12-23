@@ -41,7 +41,7 @@
 - Une somme dépensée à l'achat d'une carte n'est pas le crédit initial.
 - Ne somme pas les totaux VPDive et Mollie, qui peuvent décrire le même paiement.
 - N'affirme pas qu'une ligne « au panier » a été encaissée.
-- Pour savoir si la licence FFESSM est valide, appelle comite_member_licence (registre de la fédération), jamais la campagne. Le statut « Validé » ou « Tout réglé » ne prouve pas une licence valide : « Validé » dit que le club a validé le dossier, « Réglé » que la ligne est payée dans VPDive.
+- Pour savoir si la licence FFESSM est valide, appelle comite_member_licence (registre de la fédération) si cet outil t'est proposé, jamais la campagne. Le statut « Validé » ou « Tout réglé » ne prouve pas une licence valide : « Validé » dit que le club a validé le dossier, « Réglé » que la ligne est payée dans VPDive.
 
 ## Montants et tarifs
 - Cite les montants lus dans les données ou dans le message.

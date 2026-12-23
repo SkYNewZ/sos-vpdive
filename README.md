@@ -330,9 +330,10 @@ answers from the club's data through read-only tools, the same ones the MCP
 server offers: people, VPDive and Mollie payments, carnet cards and their
 history, the calendar, the membership campaign, requests with their thread and
 internal notes, statistics, payments to check, cancelled outings, import status
-and the federation's register. It also reads the help fiches, which the MCP
-server does not serve, and it cannot open screenshots. It changes nothing. The
-resolver acts in VPDive.
+and the federation's register. It also reads the help fiches, of which the
+MCP server gives only the pricing one, and it cannot open screenshots. It
+changes nothing. The resolver acts in VPDive. An answer makes 16 reads at most,
+and an account 30 lookups an hour in the federation's register.
 
 Answers can display monthly activity charts, status tiles and expandable
 tables through validated server-rendered blocks. Request pages use the same
