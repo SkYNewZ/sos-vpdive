@@ -34,61 +34,7 @@ const (
 	paymentsBack    = 120 // days of lines by default
 	outingsBack     = 90  // days of outings by default
 	maxOutingsRange = 62  // days find_outings covers at most
-	// maxPeople caps the people whose payments, outings or requests one
-	// answer reads: a planted message cannot have the model harvest the
-	// members list. Three covers a couple and a third person.
-	maxPeople = 3
 )
-
-// schema is a JSON Schema object of string properties, required ones first.
-func schema(required []string, optional ...string) json.RawMessage {
-	props := make([]string, 0, len(required)+len(optional))
-	for _, p := range slices.Concat(required, optional) {
-		props = append(props, strconv.Quote(p)+`:{"type":"string"}`)
-	}
-	req := make([]string, len(required))
-	for i, p := range required {
-		req[i] = strconv.Quote(p)
-	}
-	return json.RawMessage(`{"type":"object","properties":{` + strings.Join(props, ",") + `},"required":[` + strings.Join(req, ",") + `]}`)
-}
-
-// toolDefs are the read-only tools of the assistant (design: Tools). Dates
-// are YYYY-MM-DD, Paris.
-var toolDefs = []assistant.Tool{
-	{Name: "find_member", InputSchema: schema([]string{"query"}),
-		Description: "Cherche des adhérents dans la liste des membres par nom, prénom ou les deux (ordre libre, accents et casse ignorés), ou par « [email N] » tel qu'il apparaît dans la saisie. Renvoie au plus 10 candidats, chacun avec une référence m1, m2… à passer aux autres outils, et ses groupes VPDive (organisation)."},
-	{Name: "member_payments", InputSchema: schema([]string{refArg}, "du", "au"),
-		Description: "Paiements VPDive et encaissements Mollie d'un adhérent (référence m1…) : soldes de carnet et de formation, achats de carte, puis les lignes de la période, par défaut les 120 derniers jours. Dates du et au : AAAA-MM-JJ. Donne aussi chaque carte de plongées de l'adhérent avec tout son historique : plongées débitées ou recréditées, changements de prix, commentaires."},
-	{Name: "member_outings", InputSchema: schema([]string{refArg}, "du", "au"),
-		Description: "Sorties VPDive d'un adhérent : inscription, panier, lignes de paiement rattachées, signaux, désinscriptions. Par défaut, des 90 derniers jours à toutes celles à venir. Dates du et au : AAAA-MM-JJ."},
-	{Name: "member_membership", InputSchema: schema([]string{refArg}),
-		Description: "Campagne d'adhésion VPDive d'une personne (référence m1…). Statut « En cours » : dossier pas encore validé par le club, ce qui bloque le paiement de la saison ; « Validé » : dossier validé, avec la date et qui l'a validé. Chaque entrée d'adhésion et de licence a un état : « Réglé » est payé, « Au panier » est ajouté au panier mais pas encore payé ; moyen et date seulement pour un paiement saisi à la main ou par VPayDive. La date de l'export (export_du) fait foi : un paiement ou une validation plus récents n'y sont pas encore. Un nom que portent plusieurs personnes répond homonyme, sans détail."},
-	{Name: "member_requests", InputSchema: schema([]string{refArg}),
-		Description: "Demandes déposées dans cet outil par l'adresse de l'adhérent : référence, catégorie, statut, date, résumé."},
-	{Name: "find_outings", InputSchema: schema([]string{"du", "au"}, "texte"),
-		Description: "Sorties du calendrier entre deux dates (62 jours au plus), filtrées par un mot du titre si texte est donné : identifiant, titre, date, catégorie, nombre d'inscrits."},
-	{Name: "outing", InputSchema: schema([]string{"id"}),
-		Description: "Une sortie du calendrier par son identifiant : chaque participant avec son inscription et l'état de son panier, puis les désinscriptions."},
-	{Name: "cancellations", InputSchema: schema(nil),
-		Description: "Sorties annulées dont des lignes payées attendent la suppression dans VPDive : nombre de payeurs, total à recréditer sur les carnets, total payé en argent."},
-	{Name: licenceTool, InputSchema: schema(nil, refArg, "numero"),
-		Description: "Statut de la licence FFESSM d'une personne dans le registre de la fédération, pour savoir si elle peut plonger : donne une référence m1… (recherche par son adresse mail) ou un numéro de licence. Le registre compte beaucoup d'homonymes : ne cherche jamais par nom, et si l'adresse ne donne rien, dis-le sans conclure que la personne n'a pas de licence. Renvoie seulement valide, non valide, introuvable ou plusieurs, avec la date de fin. À ne pas confondre avec la ligne « Licence » de member_membership, qui dit si la licence a été payée dans VPDive."},
-	{Name: "read_fiche", InputSchema: schema([]string{"id"}),
-		Description: "Une fiche d'aide du club par son identifiant : réponse pour l'adhérent, procédure pour le résolveur, liens VPDive."},
-}
-
-// licenceTool is the register tool, offered only with the licence search on.
-const licenceTool = "licence_status"
-
-// licenceRefused is the step of a licence_status call the model got wrong.
-const licenceRefused = "Licence FFESSM refusée"
-
-// refArg is the argument that names a person in the member tools.
-const refArg = "ref"
-
-// findOutingsRefused is the step of a find_outings call the model got wrong.
-const findOutingsRefused = "Recherche de sorties refusée"
 
 // importLabel names an import for the model and the source chips.
 var importLabel = map[imports.Kind]string{
@@ -104,31 +50,39 @@ var importLabel = map[imports.Kind]string{
 // the sources the answer read.
 type toolbox struct {
 	s       *Server
-	c       *assistant.Conversation
+	c       *assistant.Conversation // nil over MCP
 	sources []assistant.Source
-	read    []string // refs whose data this answer read, maxPeople at most
+	who     string // the person the running call reads
 }
 
-// tools is what the model may call during one answer.
-func (t *toolbox) tools() assistant.Tools {
-	defs := toolDefs
-	if t.s.licences == nil {
-		defs = slices.DeleteFunc(slices.Clone(toolDefs), func(d assistant.Tool) bool { return d.Name == licenceTool })
+// callable is what the model may call during one answer.
+func (t *toolbox) callable() assistant.Tools {
+	on := t.s.toolsOn(surfaceAssistant)
+	defs := make([]assistant.Tool, len(on))
+	for i, tl := range on {
+		defs[i] = tl.def
 	}
 	return assistant.Tools{Defs: defs, Run: t.run}
 }
 
-// toolProblem is a call the model got wrong: it reads why and may try again.
+// toolProblem is a refused call as the model reads it.
 type toolProblem struct {
 	Erreur string `json:"erreur"`
 }
 
-// run executes one call and returns the JSON the model reads, masked, and
-// the step the resolver sees. A call the model got wrong, an unknown tool
-// included, is answered in the JSON: only a failure of ours is an error.
+// run executes one call and returns the JSON the model reads, phone numbers
+// and bank details masked, and the step the resolver sees. A call the model
+// got wrong, an unknown tool included, is answered in the JSON: only a
+// failure of ours is an error.
 func (t *toolbox) run(ctx context.Context, name string, input json.RawMessage) (string, string, error) {
+	on := t.s.toolsOn(surfaceAssistant)
+	i := slices.IndexFunc(on, func(tl tool) bool { return tl.Name == name })
+	known := "unknown"
+	if i >= 0 {
+		known = name
+	}
 	ctx, span := t.s.tracer.Start(ctx, "assistant.tool",
-		trace.WithAttributes(attribute.String("assistant.tool.name", assistant.KnownTool(toolDefs, name))),
+		trace.WithAttributes(attribute.String("assistant.tool.name", known)),
 		telemetry.LLM(ctx, telemetry.ObservationTool))
 	telemetry.SetLLMInput(span, assistant.MaskedJSON(input))
 	outcome := "ok" // or "refused" for a call the model got wrong, else the error code
@@ -138,32 +92,18 @@ func (t *toolbox) run(ctx context.Context, name string, input json.RawMessage) (
 	}()
 	var (
 		out  any
-		step string
+		step = "Outil inconnu demandé"
 		err  error
 	)
-	switch name {
-	case "find_member":
-		out, step, err = t.findMember(ctx, input)
-	case "member_payments":
-		out, step, err = t.memberPayments(ctx, input)
-	case "member_outings":
-		out, step, err = t.memberOutings(ctx, input)
-	case "member_membership":
-		out, step, err = t.memberMembership(ctx, input)
-	case "member_requests":
-		out, step, err = t.memberRequests(ctx, input)
-	case "find_outings":
-		out, step, err = t.findOutings(ctx, input)
-	case "outing":
-		out, step, err = t.outing(ctx, input)
-	case "cancellations":
-		out, step, err = t.cancellations(ctx)
-	case licenceTool:
-		out, step, err = t.licenceStatus(ctx, input)
-	case "read_fiche":
-		out, step = t.readFiche(input)
-	default:
-		out, step = toolProblem{"outil inconnu : " + name}, "Outil inconnu demandé"
+	if i < 0 {
+		err = refusalError("outil inconnu : " + name)
+	} else {
+		t.who = ""
+		out, step, err = on[i].run(ctx, toolCall{s: t.s, t: t, caller: "account:" + t.c.Account}, input)
+	}
+	if refusal, ok := errors.AsType[refusalError](err); ok {
+		outcome = outcomeRefused
+		out, err = toolProblem{refusal.Error()}, nil
 	}
 	if err != nil {
 		outcome = failureCode(ctx)
@@ -171,24 +111,15 @@ func (t *toolbox) run(ctx context.Context, name string, input json.RawMessage) (
 		return "", "", err
 	}
 	raw, err := json.Marshal(out)
-	var emails []string
 	if err == nil {
-		// Every imported text is free: a product, an outing title, an author or
-		// a request summary may hold an address, a phone number or an IBAN. The
-		// mask reads the string values, not the encoded document, where a line
-		// break or an angle bracket sticks to what follows it.
-		raw, emails, err = assistant.MaskJSON(raw, t.c.Emails)
+		raw, err = assistant.MaskJSONNumbers(raw)
 	}
 	if err != nil {
 		outcome = "encode"
 		telemetry.Fail(span, outcome)
 		return "", "", fmt.Errorf("encode tool result: %w", err)
 	}
-	t.c.Emails = emails
-	if _, refused := out.(toolProblem); refused {
-		outcome = outcomeRefused
-	}
-	telemetry.SetLLMOutput(span, string(raw)) // masked above, with the conversation's addresses
+	telemetry.SetLLMOutput(span, assistant.MaskedJSON(json.RawMessage(raw)))
 	return string(raw), step, nil
 }
 
@@ -205,12 +136,6 @@ func failureCode(ctx context.Context) string {
 		return outcomeCanceled
 	}
 	return "store"
-}
-
-// decode reads a tool input; ok is false when it is not the expected object.
-func decode[T any](input json.RawMessage) (T, bool) {
-	var v T
-	return v, json.Unmarshal(input, &v) == nil
 }
 
 // addSource records a piece of data the answer read, once.
@@ -332,25 +257,10 @@ type findMemberResult struct {
 	Candidats      []candidate `json:"candidats"      jsonschema:"Personnes trouvées, 10 au plus."`
 }
 
-func (t *toolbox) findMember(ctx context.Context, input json.RawMessage) (any, string, error) {
-	in, ok := decode[struct {
-		Query string `json:"query"`
-	}](input)
-	if !ok || strings.TrimSpace(in.Query) == "" {
-		return toolProblem{"query attendu : un nom, un prénom ou [email N]"}, "Recherche d'adhérent refusée", nil
-	}
-	email, _ := assistant.Placeholder(in.Query, t.c.Emails)
-	out, err := t.candidates(ctx, in.Query, email, t.c.AddPerson)
-	if err != nil {
-		return nil, "", err
-	}
-	return out, "Recherche « " + strings.TrimSpace(in.Query) + " » : " + plural(len(out.Candidats), "candidat", "candidats"), nil
-}
-
 // candidates are the people query names: the member of email when one is
 // given, else the members and the campaign people whose name holds its
-// words. ref names each of them for the caller's later calls.
-func (t *toolbox) candidates(ctx context.Context, query, email string, ref func(assistant.Person) string) (findMemberResult, error) {
+// words.
+func (t *toolbox) candidates(ctx context.Context, query, email string) (findMemberResult, error) {
 	st, err := t.importOf(ctx, imports.Members)
 	if err != nil {
 		return findMemberResult{}, err
@@ -382,17 +292,16 @@ func (t *toolbox) candidates(ctx context.Context, query, email string, ref func(
 		if m.Exact {
 			out.Correspondance = "exacte"
 		}
-		out.Candidats = append(out.Candidats, candidateOf(m, ref))
+		out.Candidats = append(out.Candidats, t.candidateOf(m))
 	}
 	for _, p := range extra[:min(len(extra), maxCandidates-len(out.Candidats))] {
-		out.Candidats = append(out.Candidats, candidate{Ref: ref(p), Nom: p.Name, Source: sourceCampaign, Homonyme: p.Shared > 1})
+		out.Candidats = append(out.Candidats, candidate{Ref: t.found(p), Nom: p.Name, Source: sourceCampaign, Homonyme: p.Shared > 1})
 		out.Correspondance = "exacte"
 	}
 	return out, nil
 }
 
-// memberOf is the member of email (an address the resolver typed, which
-// reaches the model as [email N], or a request's), alone in its slice: none
+// memberOf is the member of email, alone in its slice: none
 // when that address is not a member's.
 func (s *Server) memberOf(ctx context.Context, email string) ([]members.Match, error) {
 	p, found, err := s.members.Find(ctx, email)
@@ -406,15 +315,25 @@ func (s *Server) memberOf(ctx context.Context, email string) ([]members.Match, e
 	return []members.Match{{Profile: p, Email: email, Shared: n, Exact: true}}, nil
 }
 
-// candidateOf describes m for the model, under the name ref gives them.
-func candidateOf(m members.Match, ref func(assistant.Person) string) candidate {
+// found records p in the conversation's Dossier, if there is one, and
+// returns the handle later calls name them by.
+func (t *toolbox) found(p assistant.Person) string {
+	p.Ref = personHandle(p)
+	if t.c != nil {
+		t.c.AddPerson(p)
+	}
+	return p.Ref
+}
+
+// candidateOf describes m for the model.
+func (t *toolbox) candidateOf(m members.Match) candidate {
 	view := newProfileView(m.Profile)
 	name := strings.TrimSpace(m.FirstName + " " + m.LastName)
 	orgs := "non fournie par l'export"
 	if m.Organisation != nil {
 		orgs = cmp.Or(*m.Organisation, "aucune")
 	}
-	return candidate{Ref: ref(assistant.Person{Name: name, Email: m.Email, NameHash: m.NameHash,
+	return candidate{Ref: t.found(assistant.Person{Name: name, Email: m.Email, NameHash: m.NameHash,
 		Seasons: view.Seasons, Licence: view.Licence, Shared: m.Shared}),
 		Nom: name, Saisons: view.Seasons, Licence: view.Licence, Organisation: orgs, Homonyme: m.Shared > 1}
 }
@@ -475,37 +394,6 @@ func allIn(want, words []string) bool {
 }
 
 // --- shared by the member tools
-
-type memberInput struct {
-	Ref string `json:"ref"`
-	Du  string `json:"du"`
-	Au  string `json:"au"`
-}
-
-// member reads a member tool's input: the person and the period, from back
-// days before today by default to no end.
-func (t *toolbox) member(input json.RawMessage, back int) (assistant.Person, time.Time, time.Time, *toolProblem) {
-	in, ok := decode[memberInput](input)
-	if !ok {
-		return assistant.Person{}, time.Time{}, time.Time{}, &toolProblem{"ref attendu, du et au facultatifs"}
-	}
-	p, ok := t.c.Person(in.Ref)
-	if !ok {
-		return assistant.Person{}, time.Time{}, time.Time{}, &toolProblem{"référence inconnue : appelle d'abord find_member"}
-	}
-	if !slices.Contains(t.read, p.Ref) {
-		if len(t.read) == maxPeople {
-			return assistant.Person{}, time.Time{}, time.Time{}, &toolProblem{
-				"trois personnes lues pour cette question, pas plus : demande au résolveur de préciser de qui il s'agit"}
-		}
-		t.read = append(t.read, p.Ref)
-	}
-	from, to, ok := t.s.period(in.Du, in.Au, back)
-	if !ok {
-		return assistant.Person{}, time.Time{}, time.Time{}, &toolProblem{"dates au format AAAA-MM-JJ, du avant au"}
-	}
-	return p, from, to, nil
-}
 
 // period reads du and au, Paris days: from defaults to back days before
 // today, to (exclusive) to none.
@@ -609,18 +497,6 @@ type paymentsResult struct {
 	ImportCartes  importState  `json:"import_cartes"            jsonschema:"État de l'import des cartes de plongées."`
 	EtatCartes    string       `json:"etat_cartes"              jsonschema:"État des cartes : mêmes valeurs que etat."`
 	Cartes        []carteJSON  `json:"cartes"                   jsonschema:"Toutes les cartes de plongées de la personne, quelle que soit la période."`
-}
-
-func (t *toolbox) memberPayments(ctx context.Context, input json.RawMessage) (any, string, error) {
-	p, from, to, problem := t.member(input, paymentsBack)
-	if problem != nil {
-		return *problem, "Lecture de paiements refusée", nil
-	}
-	out, err := t.payments(ctx, p, from, to)
-	if err != nil {
-		return nil, "", err
-	}
-	return out, "Paiements de " + p.Name + " lus", nil
 }
 
 // payments reads the lines of p between from and to, with their balances
@@ -836,18 +712,6 @@ func (t *toolbox) outingsOf(ctx context.Context, p assistant.Person) (outingsBlo
 	return t.s.outingsBlock(ctx, t.s.now(), members.Profile{NameHash: p.NameHash}, true, pay, mol)
 }
 
-func (t *toolbox) memberOutings(ctx context.Context, input json.RawMessage) (any, string, error) {
-	p, from, to, problem := t.member(input, outingsBack)
-	if problem != nil {
-		return *problem, "Lecture de sorties refusée", nil
-	}
-	out, err := t.outings(ctx, p, from, to)
-	if err != nil {
-		return nil, "", err
-	}
-	return out, "Sorties de " + p.Name + " lues", nil
-}
-
 // outings reads the outings of p that overlap [from, to).
 func (t *toolbox) outings(ctx context.Context, p assistant.Person, from, to time.Time) (outingsResult, error) {
 	b, err := t.outingsOf(ctx, p)
@@ -881,7 +745,7 @@ type requestJSON struct {
 	Categorie string `json:"categorie"`
 	Statut    string `json:"statut"`
 	Deposee   string `json:"deposee_le"`
-	Resume    string `json:"resume"`
+	Extrait   string `json:"extrait"`
 }
 
 type requestsResult struct {
@@ -890,18 +754,17 @@ type requestsResult struct {
 	Note     string        `json:"note"`
 }
 
-func (t *toolbox) memberRequests(ctx context.Context, input json.RawMessage) (any, string, error) {
-	p, _, _, problem := t.member(input, 0)
-	if problem != nil {
-		return *problem, "Lecture de demandes refusée", nil
-	}
-	if p.Email == "" { // a result, not an error: an error ends the whole answer
-		return requestsResult{Demandes: []requestJSON{}, Note: "pas d'adresse : personne connue par la campagne seulement"},
-			"Demandes de " + p.Name + " : pas d'adresse", nil
-	}
-	rows, err := t.s.tickets.ByEmail(ctx, p.Email)
+func (c toolCall) memberRequests(ctx context.Context, in memberIn) (requestsResult, error) {
+	p, err := c.person(ctx, in.Adherent)
 	if err != nil {
-		return nil, "", err
+		return requestsResult{}, err
+	}
+	if p.Email == "" {
+		return requestsResult{Demandes: []requestJSON{}, Note: "pas d'adresse : personne connue par la campagne seulement"}, nil
+	}
+	rows, err := c.s.tickets.ByEmail(ctx, p.Email)
+	if err != nil {
+		return requestsResult{}, err
 	}
 	out := requestsResult{Demandes: []requestJSON{},
 		Note: "Seules les demandes déposées dans cet outil sont connues : SMS, mails et messages VPDive n'y sont pas."}
@@ -910,11 +773,11 @@ func (t *toolbox) memberRequests(ctx context.Context, input json.RawMessage) (an
 			out.Tronque = true
 			break
 		}
-		out.Demandes = append(out.Demandes, requestJSON{Ref: r.Ref, Categorie: t.s.tickets.Catalog.CategoryLabel(r.Category),
-			Statut: r.Status.Label(), Deposee: t.s.formatDate(r.SubmittedAt), Resume: cmp.Or(r.Summary, r.Excerpt)})
-		t.addSource(assistant.Source{Label: r.Ref, Link: "/demandes/" + strconv.FormatInt(r.ID, 10)})
+		out.Demandes = append(out.Demandes, requestJSON{Ref: r.Ref, Categorie: c.s.tickets.Catalog.CategoryLabel(r.Category),
+			Statut: r.Status.Label(), Deposee: c.s.formatDate(r.SubmittedAt), Extrait: r.Excerpt})
+		c.t.addSource(assistant.Source{Label: r.Ref, Link: "/demandes/" + strconv.FormatInt(r.ID, 10)})
 	}
-	return out, "Demandes de " + p.Name + " lues", nil
+	return out, nil
 }
 
 // --- member_membership
@@ -944,18 +807,6 @@ type membershipResult struct {
 	ExportDu string           `json:"export_du,omitempty" jsonschema:"Date et heure de l'export VPDive : ce qui est plus récent n'y figure pas."`
 	Etat     string           `json:"etat"                jsonschema:"ok, vide, hors_liste, purge, aucun_import, ou homonyme (nom porté par plusieurs personnes : aucun détail)."`
 	Lignes   []membershipJSON `json:"lignes"              jsonschema:"Lignes de la personne dans la campagne."`
-}
-
-func (t *toolbox) memberMembership(ctx context.Context, input json.RawMessage) (any, string, error) {
-	p, _, _, problem := t.member(input, 0)
-	if problem != nil {
-		return *problem, "Lecture de campagne refusée", nil
-	}
-	out, err := t.membership(ctx, p)
-	if err != nil {
-		return nil, "", err
-	}
-	return out, "Campagne d'adhésion de " + p.Name + " lue", nil
 }
 
 // membership reads the campaign lines of p: none in detail for a homonym.
@@ -1027,38 +878,18 @@ type eventsResult struct {
 	Tronque bool        `json:"tronque,omitempty" jsonschema:"Vrai quand il y avait plus de 50 sorties : resserre la période ou précise le texte."`
 }
 
-func (t *toolbox) findOutings(ctx context.Context, input json.RawMessage) (any, string, error) {
-	in, ok := decode[struct {
-		Du    string `json:"du"`
-		Au    string `json:"au"`
-		Texte string `json:"texte"`
-	}](input)
-	if !ok {
-		return toolProblem{"du et au attendus, au format AAAA-MM-JJ"}, findOutingsRefused, nil
-	}
-	from, to, problem := t.s.outingsPeriod(in.Du, in.Au)
-	if problem != nil {
-		return *problem, findOutingsRefused, nil
-	}
-	out, err := t.events(ctx, from, to, in.Texte)
-	if err != nil {
-		return nil, "", err
-	}
-	return out, "Recherche des sorties du " + t.s.formatDate(from) + " : " + plural(len(out.Sorties), "sortie", "sorties"), nil
-}
-
 // outingsPeriod reads the window of a calendar search: both days given, 62
 // days at most.
-func (s *Server) outingsPeriod(du, au string) (from, to time.Time, problem *toolProblem) {
+func (s *Server) outingsPeriod(du, au string) (from, to time.Time, err error) {
 	if du == "" || au == "" {
-		return from, to, &toolProblem{"du et au attendus, au format AAAA-MM-JJ"}
+		return from, to, refusalError("du et au attendus, au format AAAA-MM-JJ")
 	}
 	from, to, ok := s.period(du, au, 0)
 	if !ok {
-		return from, to, &toolProblem{"dates au format AAAA-MM-JJ, du avant au"}
+		return from, to, refusalError("dates au format AAAA-MM-JJ, du avant au")
 	}
 	if to.Sub(from) > maxOutingsRange*24*time.Hour+time.Hour { // an hour of slack for a time change
-		return from, to, &toolProblem{"62 jours au plus entre du et au"}
+		return from, to, refusalError("62 jours au plus entre du et au")
 	}
 	return from, to, nil
 }
@@ -1104,23 +935,6 @@ type outingResult struct {
 	Desinscriptions []unregJSON       `json:"desinscriptions"   jsonschema:"Désinscriptions de la sortie."`
 }
 
-func (t *toolbox) outing(ctx context.Context, input json.RawMessage) (any, string, error) {
-	in, ok := decode[struct {
-		ID string `json:"id"`
-	}](input)
-	if !ok || in.ID == "" {
-		return toolProblem{"id attendu"}, "Lecture de sortie refusée", nil
-	}
-	out, err := t.outingByID(ctx, in.ID)
-	if errors.Is(err, calendar.ErrNotFound) {
-		return toolProblem{"sortie inconnue : cherche-la avec find_outings"}, "Sortie inconnue", nil
-	}
-	if err != nil {
-		return nil, "", err
-	}
-	return out, "Sortie « " + out.Sortie.Titre + " » lue", nil
-}
-
 // outingByID reads one outing with its participants and unregistrations;
 // calendar.ErrNotFound when the calendar holds no such id.
 func (t *toolbox) outingByID(ctx context.Context, id string) (outingResult, error) {
@@ -1158,14 +972,6 @@ type cancellationsResult struct {
 	Sorties []cancelledJSON `json:"sorties"       jsonschema:"Sorties annulées à régulariser."`
 }
 
-func (t *toolbox) cancellations(ctx context.Context) (any, string, error) {
-	out, err := t.cancelled(ctx)
-	if err != nil {
-		return nil, "", err
-	}
-	return out, "Sorties annulées lues", nil
-}
-
 // cancelled are the cancelled outings whose paid lines await removal.
 func (t *toolbox) cancelled(ctx context.Context) (cancellationsResult, error) {
 	c, err := t.s.payments.Cancellations(ctx)
@@ -1199,22 +1005,26 @@ type ficheResult struct {
 	Liens           []linkJSON `json:"liens"`
 }
 
-func (t *toolbox) readFiche(input json.RawMessage) (any, string) {
-	in, ok := decode[struct {
-		ID string `json:"id"`
-	}](input)
-	f, found := t.s.kb.Get(in.ID)
-	if !ok || !found {
-		return toolProblem{"fiche inconnue : choisis un identifiant de la liste"}, "Fiche inconnue"
+type readFicheIn struct {
+	ID string `json:"id" jsonschema:"Identifiant de la fiche, pris dans la liste des fiches du club."`
+}
+
+var ficheTool = toolSpec{Name: "read_fiche", Title: "Fiche d'aide", Only: surfaceAssistant,
+	Description: "Une fiche d'aide du club par son identifiant : réponse pour l'adhérent, procédure pour le résolveur, liens VPDive."}
+
+func (c toolCall) readFiche(_ context.Context, in readFicheIn) (ficheResult, error) {
+	f, ok := c.s.kb.Get(in.ID)
+	if !ok {
+		return ficheResult{}, refusalError("fiche inconnue : choisis un identifiant de la liste")
 	}
 	out := ficheResult{ID: f.ID, Titre: f.Title, ReponseAdherent: f.AnswerText, Procedure: f.ProcedureText, Liens: []linkJSON{}}
 	for _, key := range f.Links {
-		if l, ok := t.s.vpdive[key]; ok {
+		if l, ok := c.s.vpdive[key]; ok {
 			out.Liens = append(out.Liens, linkJSON{Libelle: l.Label, URL: l.URL})
 		}
 	}
-	t.addSource(assistant.Source{Label: "Fiche « " + f.Title + " »", Link: "/fiches#" + f.ID})
-	return out, "Fiche « " + f.Title + " » lue"
+	c.t.addSource(assistant.Source{Label: "Fiche « " + f.Title + " »", Link: "/fiches#" + f.ID})
+	return out, nil
 }
 
 var licenceEtat = map[licenceState]string{
@@ -1224,49 +1034,9 @@ var licenceEtat = map[licenceState]string{
 // licenceNumber is the form of a licence number: A-13-634166.
 var licenceNumber = regexp.MustCompile(`^[A-Za-z]{1,2}-\d{2}-\d+$`)
 
-type licenceInput struct {
-	Ref    string `json:"ref"`
-	Numero string `json:"numero"`
-}
-
 type licenceJSON struct {
 	Etat           string `json:"etat"                       jsonschema:"valide, non valide, introuvable, ou plusieurs (plusieurs licences correspondent)."`
 	ValableJusquAu string `json:"valable_jusqu_au,omitempty" jsonschema:"Dernier jour de validité, JJ/MM/AAAA, quand une seule licence correspond."`
-}
-
-// licenceStatus reads the federation's register for one person, or one
-// licence number: the verdict and the last day, no contact detail.
-func (t *toolbox) licenceStatus(ctx context.Context, input json.RawMessage) (any, string, error) {
-	if t.s.licences == nil {
-		return toolProblem{"registre de la FFESSM non configuré"}, licenceRefused, nil
-	}
-	in, ok := decode[licenceInput](input)
-	if !ok || (in.Ref == "") == (in.Numero == "") {
-		return toolProblem{"ref ou numero attendu, un seul des deux"}, licenceRefused, nil
-	}
-	var (
-		person *assistant.Person
-		who    = "licence " + in.Numero
-	)
-	if in.Ref != "" {
-		p, _, _, problem := t.member(input, 0)
-		if problem != nil {
-			return *problem, licenceRefused, nil
-		}
-		person, who = &p, p.Name
-	}
-	out, err := t.licence(ctx, person, in.Numero)
-	switch {
-	case errors.Is(err, errLicenceNoEmail):
-		return toolProblem{"pas d'adresse mail pour cette personne : demande son numéro de licence au résolveur"}, licenceRefused, nil
-	case errors.Is(err, errLicenceNumber):
-		return toolProblem{"numéro de licence attendu, sous la forme A-13-634166"}, licenceRefused, nil
-	case errors.Is(err, errLicenceUnreachable):
-		return toolProblem{"registre de la FFESSM injoignable, dis-le au résolveur"}, "Registre FFESSM injoignable", nil
-	case err != nil:
-		return nil, "", err
-	}
-	return out, "Licence FFESSM de " + who + " lue", nil
 }
 
 // What a licence lookup cannot answer, for its caller to put in words.

@@ -429,7 +429,7 @@ func (s *Server) streamAnswer(ctx context.Context, out *ndjson, c assistant.Conv
 	ctx, llm := telemetry.LLMRoot(ctx, telemetry.TraceAssistant, c.ID, telemetry.ObservationAgent)
 	ctx, span := s.tracer.Start(ctx, "assistant.answer", llm)
 	defer span.End()
-	question, _ := assistant.Mask(questionOf(text, ticket), c.Emails)
+	question := assistant.Mask(questionOf(text, ticket))
 	telemetry.SetLLMInput(span, question)
 	start := time.Now()
 	standalone := c.TicketID == 0
@@ -535,7 +535,7 @@ func (s *Server) streamAnswer(ctx context.Context, out *ndjson, c assistant.Conv
 		fail(code)
 		return
 	}
-	answer, _ := assistant.Mask(ex.Answer, c.Emails)
+	answer := assistant.Mask(ex.Answer)
 	telemetry.SetLLMOutput(span, answer)
 	c.Exchanges = append(c.Exchanges, ex)
 	stored, err := s.convs.Finish(ctx, c)
@@ -587,8 +587,7 @@ func (s *Server) quotaFailed(ctx context.Context, err error) string {
 
 // runAnswer asks the model text (and the request t, on « Analyser »), with
 // the tools bound to c, and returns the exchange to keep. On success c's
-// history holds the answer; on error the caller drops c (Abort). Each call
-// gets a fresh toolbox: the cap on people read is per answer.
+// history holds the answer; on error the caller drops c (Abort).
 func (s *Server) runAnswer(ctx context.Context, c *assistant.Conversation, text string, t *tickets.Detail,
 	events func(tb *toolbox) assistant.Events) (assistant.Exchange, assistant.Result, error) {
 	q, err := s.questionText(ctx, c, text, t)
@@ -609,7 +608,7 @@ func (s *Server) runAnswer(ctx context.Context, c *assistant.Conversation, text 
 			step(label)
 		}
 	}
-	res, err := s.assistant.Answer(ctx, s.assistantPrompt, append(slices.Clone(c.History), msg), tb.tools(), ev)
+	res, err := s.assistant.Answer(ctx, s.assistantPrompt, append(slices.Clone(c.History), msg), tb.callable(), ev)
 	if err != nil {
 		return assistant.Exchange{}, res, err
 	}

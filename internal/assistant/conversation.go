@@ -1,13 +1,11 @@
 package assistant
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
@@ -35,8 +33,8 @@ var (
 	ErrSessionEnded = errors.New("session ended")
 )
 
-// Person is someone the model refers to by Ref (m1, m2…): the server keeps
-// how to find their data, the model never sees their address.
+// Person is someone a tool found, as the Dossier column shows them. Ref is
+// the handle the model names them by.
 type Person struct {
 	Ref      string `json:"ref"`
 	Name     string `json:"name"`
@@ -75,33 +73,17 @@ type Conversation struct {
 	History   []Message
 	Exchanges []Exchange
 	People    []Person
-	Emails    []string // [email N] is Emails[N-1]
 
 	revision     int64
 	historyBytes int
 	answer       uint64 // the reservation that only this copy can release
 }
 
-// AddPerson returns the ref of p, adding it once by address, or by name
-// hash for someone known by the membership campaign only, who has none.
-func (c *Conversation) AddPerson(p Person) string {
-	for _, known := range c.People {
-		if known.Email == p.Email && (p.Email != "" || bytes.Equal(known.NameHash, p.NameHash)) {
-			return known.Ref
-		}
+// AddPerson keeps p, once by handle.
+func (c *Conversation) AddPerson(p Person) {
+	if !slices.ContainsFunc(c.People, func(known Person) bool { return known.Ref == p.Ref }) {
+		c.People = append(c.People, p)
 	}
-	p.Ref = "m" + strconv.Itoa(len(c.People)+1)
-	c.People = append(c.People, p)
-	return p.Ref
-}
-
-// Person returns the person of ref.
-func (c *Conversation) Person(ref string) (Person, bool) {
-	i := slices.IndexFunc(c.People, func(p Person) bool { return p.Ref == ref })
-	if i < 0 {
-		return Person{}, false
-	}
-	return c.People[i], true
 }
 
 // Expires is the resumption deadline; the archive lives for seven days.

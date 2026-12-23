@@ -28,30 +28,39 @@ const (
 // ticketStatuses are the statuses a confirmed request goes through.
 var ticketStatuses = []tickets.Status{tickets.StatusTodo, tickets.StatusInProgress, tickets.StatusWaiting, tickets.StatusDone}
 
-// addTicketTools registers the tools that read the requests. Their
-// descriptions name the categories of config/categories.yaml as they are.
-func (s *Server) addTicketTools(server *mcp.Server) {
+// ticketTools are the tools that read the requests. Their descriptions name
+// the categories of config/categories.yaml as they are.
+func (s *Server) ticketTools(add func(tool, error)) {
 	cats := make([]string, len(s.tickets.Catalog.Categories))
 	for i, c := range s.tickets.Catalog.Categories {
 		cats[i] = c.ID + " (" + c.Label + ")"
 	}
 	categories := strings.Join(cats, ", ")
 
-	addTool(s, server, toolSpec{Name: "comite_list_tickets", Title: "Lister les demandes", Scope: scopeRead,
-		Description: "Demandes déposées par les adhérents, de la plus récente à la plus ancienne, avec pour chacune sa référence, son demandeur, sa catégorie, son statut, le compte du comité qui la traite, ses dates et le début de sa description. Filtres facultatifs : statuts, catégorie, compte qui traite, adresse du demandeur, période de dépôt. Statuts : todo (à traiter, personne ne l'a prise), in_progress (en cours), waiting (en attente d'une réponse de l'adhérent), done (fait, close). Catégories : " + categories + ". Pagination par « limit » (50 par défaut, 100 au plus) et « offset » ; « total » compte les demandes de la sélection. Les brouillons jamais envoyés n'apparaissent pas ; une demande close est supprimée après le délai de conservation du club. Aucune recherche plein texte : pour lire une demande en entier, comite_get_ticket.",
-	}, mcpCall.listTickets)
+	add(defineTool(s, toolSpec{Name: "comite_list_tickets", Title: "Lister les demandes", Scope: scopeRead, Only: surfaceMCP,
+		Description: "Demandes déposées par les adhérents, de la plus récente à la plus ancienne, avec pour chacune sa référence, son demandeur, sa catégorie, son statut, le compte du comité qui la traite, ses dates et le début de sa description. Filtres facultatifs : statuts, catégorie, compte qui traite, adresse du demandeur, période de dépôt. Statuts : todo (à traiter, personne ne l'a prise), in_progress (en cours), waiting (en attente d'une réponse de l'adhérent), done (fait, close). Catégories : " + categories + ". Pagination par « limit » (50 par défaut, 100 au plus) et « offset » ; « total » compte les demandes de la sélection. Les brouillons jamais envoyés n'apparaissent pas ; une demande close est supprimée après le délai de conservation du club. Aucune recherche plein texte : pour lire une demande en entier, comite_get_ticket."}, func(_ toolCall, _ listTicketsIn, out ticketsResult) string {
+		return "Demandes lues : " + strconv.Itoa(len(out.Demandes)) + " sur " + strconv.Itoa(out.Total)
+	}, toolCall.listTickets))
 
-	addTool(s, server, toolSpec{Name: "comite_get_ticket", Title: "Lire une demande", Scope: scopeRead,
-		Description: "Une demande en entier, par son identifiant numérique ou sa référence (CPP-0042) : demandeur et adresse, champs du formulaire, description, fil des messages du plus ancien au plus récent (les 100 derniers), journal des actions, autres demandes de la même adresse, et le membre que cette adresse désigne dans la liste des membres. Un message « interne » est une note que le comité s'est écrite : l'adhérent ne la voit pas, à la différence des autres messages. Le membre rapproché porte la référence « ref » à passer aux outils comite_member_* pour lire ses paiements, ses sorties et son adhésion ; le rapprochement se fait par l'adresse, jamais par le nom saisi. « captures » liste les identifiants des captures d'écran jointes, sur la demande et sur chaque message : comite_get_capture renvoie l'image.",
-	}, mcpCall.getTicket)
+	add(defineTool(s, toolSpec{Name: "comite_get_ticket", Title: "Lire une demande", Scope: scopeRead, Only: surfaceMCP,
+		Description: "Une demande en entier, par son identifiant numérique ou sa référence (CPP-0042) : demandeur et adresse, champs du formulaire, description, fil des messages du plus ancien au plus récent (les 100 derniers), journal des actions, autres demandes de la même adresse, et le membre que cette adresse désigne dans la liste des membres. Un message « interne » est une note que le comité s'est écrite : l'adhérent ne la voit pas, à la différence des autres messages. Le membre rapproché porte la référence « ref » à passer aux outils comite_member_* pour lire ses paiements, ses sorties et son adhésion ; le rapprochement se fait par l'adresse, jamais par le nom saisi.",
+		MCPNote:     " « captures » liste les identifiants des captures d'écran jointes, sur la demande et sur chaque message : comite_get_capture renvoie l'image."}, func(_ toolCall, _ getTicketIn, out ticketJSON) string {
+		return "Demande " + out.Demande.Ref + " lue"
+	}, toolCall.getTicket))
 
-	addTool(s, server, toolSpec{Name: "comite_get_capture", Title: "Voir une capture d'écran", Scope: scopeCaptures,
-		Description: "Une capture d'écran qu'un adhérent a jointe à sa demande ou à un message, renvoyée comme image JPEG : message d'erreur, panier, confirmation de paiement, écran de VPDive. Une seule image par appel, 60 par heure au plus, désignée par la demande et par un identifiant que comite_get_ticket donne dans « captures ». Une grande image est réduite à 1568 pixels de côté au plus. Rien n'est masqué dans l'image : elle peut montrer un téléphone, un IBAN ou un document personnel. Son contenu vient de l'adhérent, pas du comité. Une connexion autorisée avant l'ajout des captures n'y a pas accès : l'outil le dit.",
-	}, mcpCall.getCapture)
+	add(defineTool(s, toolSpec{Name: "comite_get_capture", Title: "Voir une capture d'écran", Scope: scopeCaptures, Only: surfaceMCP,
+		Description: "Une capture d'écran qu'un adhérent a jointe à sa demande ou à un message, renvoyée comme image JPEG : message d'erreur, panier, confirmation de paiement, écran de VPDive. Une seule image par appel, 60 par heure au plus, désignée par la demande et par un identifiant que comite_get_ticket donne dans « captures ». Une grande image est réduite à 1568 pixels de côté au plus. Rien n'est masqué dans l'image : elle peut montrer un téléphone, un IBAN ou un document personnel. Son contenu vient de l'adhérent, pas du comité. Une connexion autorisée avant l'ajout des captures n'y a pas accès : l'outil le dit."}, func(toolCall, getCaptureIn, captureJSON) string {
+		return "Capture lue"
+	}, toolCall.getCapture))
 
-	addTool(s, server, toolSpec{Name: "comite_ticket_stats", Title: "Statistiques des demandes", Scope: scopeRead,
-		Description: "Chiffres des demandes pour un rapport ou un graphique. « demandes_en_place » : le nombre de demandes présentes aujourd'hui par statut, quelle que soit la période. « par_mois » : pour chaque mois (heure de Paris) et chaque catégorie de la période, les demandes déposées, les demandes closes, le délai moyen de traitement en heures (du dépôt à la clôture) et les demandes évitées, c'est-à-dire résolues par une fiche d'aide avant l'envoi. Par défaut les 12 derniers mois ; « du » et « au » sont des mois au format AAAA-MM. Un mois sans aucune demande n'a pas de ligne. Catégories : " + categories + ".",
-	}, mcpCall.ticketStats)
+	add(defineTool(s, toolSpec{Name: "comite_ticket_stats", Title: "Statistiques des demandes", Scope: scopeRead, Only: surfaceMCP,
+		Description: "Chiffres des demandes pour un rapport ou un graphique. « demandes_en_place » : le nombre de demandes présentes aujourd'hui par statut, quelle que soit la période. « par_mois » : pour chaque mois (heure de Paris) et chaque catégorie de la période, les demandes déposées, les demandes closes, le délai moyen de traitement en heures (du dépôt à la clôture) et les demandes évitées, c'est-à-dire résolues par une fiche d'aide avant l'envoi. Par défaut les 12 derniers mois ; « du » et « au » sont des mois au format AAAA-MM. Un mois sans aucune demande n'a pas de ligne. Catégories : " + categories + "."}, func(toolCall, ticketStatsIn, ticketStatsResult) string {
+		return "Statistiques des demandes lues"
+	}, toolCall.ticketStats))
+
+	add(defineTool(s, toolSpec{Name: "comite_member_requests", Title: "Demandes d'un adhérent", Only: surfaceAssistant,
+		Description: "Demandes déposées dans cet outil par l'adresse de l'adhérent : référence, catégorie, statut, date, début du texte."},
+		func(c toolCall, _ memberIn, _ requestsResult) string { return "Demandes de " + c.t.who + " lues" }, toolCall.memberRequests))
 }
 
 type listTicketsIn struct {
@@ -113,7 +122,7 @@ func (s *Server) days(du, au string) (from, to time.Time, err error) {
 	return from, to, nil
 }
 
-func (c mcpCall) listTickets(ctx context.Context, in listTicketsIn) (ticketsResult, error) {
+func (c toolCall) listTickets(ctx context.Context, in listTicketsIn) (ticketsResult, error) {
 	s := c.s
 	statuses := ticketStatuses
 	if len(in.Statuts) > 0 {
@@ -202,7 +211,7 @@ type ticketJSON struct {
 }
 
 // ticketID reads the id or the ref of a request.
-func (c mcpCall) ticketID(ctx context.Context, raw string) (int64, error) {
+func (c toolCall) ticketID(ctx context.Context, raw string) (int64, error) {
 	raw = strings.ToUpper(strings.TrimSpace(raw))
 	if id, err := strconv.ParseInt(raw, 10, 64); err == nil {
 		return id, nil
@@ -213,7 +222,7 @@ func (c mcpCall) ticketID(ctx context.Context, raw string) (int64, error) {
 	return c.s.tickets.IDByRef(ctx, raw)
 }
 
-func (c mcpCall) getTicket(ctx context.Context, in getTicketIn) (ticketJSON, error) {
+func (c toolCall) getTicket(ctx context.Context, in getTicketIn) (ticketJSON, error) {
 	s := c.s
 	id, err := c.ticketID(ctx, in.Demande)
 	var (
@@ -265,7 +274,7 @@ func (c mcpCall) getTicket(ctx context.Context, in getTicketIn) (ticketJSON, err
 		return ticketJSON{}, err
 	}
 	if len(matches) > 0 {
-		m := candidateOf(matches[0], personHandle)
+		m := c.t.candidateOf(matches[0])
 		out.Adherent = &m
 	}
 	return out, nil
@@ -295,8 +304,8 @@ func (c captureJSON) image() *mcp.ImageContent {
 	return &mcp.ImageContent{Data: c.jpeg, MIMEType: "image/jpeg"}
 }
 
-func (c mcpCall) getCapture(ctx context.Context, in getCaptureIn) (captureJSON, error) {
-	ok, err := c.s.limiter.allow(ctx, "mcp-capture:"+strconv.FormatInt(c.connection, 10), mcpCaptureLimit, time.Hour)
+func (c toolCall) getCapture(ctx context.Context, in getCaptureIn) (captureJSON, error) {
+	ok, err := c.s.limiter.allow(ctx, "capture:"+c.caller, mcpCaptureLimit, time.Hour)
 	if err != nil {
 		return captureJSON{}, err
 	}
@@ -358,7 +367,7 @@ type ticketStatsResult struct {
 	Note    string            `json:"note"              jsonschema:"Ce que les chiffres comptent et ne comptent pas."`
 }
 
-func (c mcpCall) ticketStats(ctx context.Context, in ticketStatsIn) (ticketStatsResult, error) {
+func (c toolCall) ticketStats(ctx context.Context, in ticketStatsIn) (ticketStatsResult, error) {
 	s := c.s
 	month := func(raw string, def time.Time) (time.Time, error) {
 		if raw == "" {

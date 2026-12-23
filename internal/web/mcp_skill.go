@@ -73,6 +73,38 @@ type getSkillResult struct {
 	Skill skill `json:"skill"`
 }
 
+// mcpInstructions is all a client's model knows of the app before its first
+// call: what the data is, where it comes from and how the tools chain.
+const mcpInstructions = `Outil de support d'un club de plongée associatif. Les adhérents y déposent des demandes (problème de paiement, de carnet de plongées, d'inscription à une sortie, d'adhésion, de compte) ; le comité bénévole les traite. Ce serveur donne au comité un accès en lecture seule à ces demandes et aux données du club : aucun outil ne modifie quoi que ce soit.
+
+D'où viennent les données. Le club gère ses adhérents, ses sorties et ses paiements dans VPDive, un logiciel tiers. L'outil n'en reçoit que des exports, importés régulièrement : liste des membres, paiements VPDive, encaissements Mollie (paiements en ligne), calendrier des sorties, cartes de plongées (carnets) et campagne d'adhésion. Chaque résultat porte l'état de l'import dont il vient : date de réception, période couverte, et « perime » quand l'import a dépassé son âge maximal. Une donnée absente d'un import n'est pas une donnée inexistante : elle peut être plus récente que l'export, ou hors de sa période. comite_import_status donne la fraîcheur de tous les imports. Les demandes, elles, sont à jour en permanence.
+
+Comment retrouver une personne. Les exports VPDive rattachent les lignes à un nom, pas à un identifiant. comite_find_member cherche une personne et renvoie pour chacune une référence « ref » ; les outils comite_member_* la prennent dans leur champ « adherent ». L'adresse mail d'une demande est une référence valide quand elle correspond à un membre. Un nom porté par plusieurs personnes est un homonyme : ses paiements, ses sorties et son adhésion ne sont pas lisibles, parce qu'on ne peut pas dire à qui les lignes appartiennent.
+
+Formats. Les dates sont au format JJ/MM/AAAA et les heures JJ/MM/AAAA HH:MM, à l'heure de Paris ; les dates passées en paramètre sont au format AAAA-MM-JJ. Les montants sont des textes en euros (« 25,00 € ») ; un solde de carnet négatif dans VPDive signifie qu'il reste du crédit. Les listes sont plafonnées : un champ « tronque » ou « has_more » signale une suite.
+
+Ce qui n'est pas renvoyé. Les numéros de téléphone et les IBAN sont remplacés par [téléphone] et [iban]. Ce masquage ne vaut que pour le texte : une capture d'écran, lue par comite_get_capture, montre tout ce que l'adhérent y a laissé. Les fiches d'aide et les résumés produits par l'assistant intégré de l'outil ne sont pas disponibles ici.`
+
+// newMCPServer builds the server and its tools, once: nothing in it depends
+// on the request.
+func (s *Server) newMCPServer() (*mcp.Server, error) {
+	sk, err := loadSkill()
+	if err != nil {
+		return nil, err
+	}
+	caps := &mcp.ServerCapabilities{}
+	caps.AddExtension(skillsExtension, map[string]any{})
+	server := mcp.NewServer(&mcp.Implementation{Name: "sos-vpdive-comite", Title: "Support du club, côté comité", Version: "1"},
+		&mcp.ServerOptions{Instructions: mcpInstructions, Capabilities: caps})
+	if err := addSkill(server, sk); err != nil {
+		return nil, err
+	}
+	for _, t := range s.toolsOn(surfaceMCP) {
+		t.addMCP(server)
+	}
+	return server, nil
+}
+
 func loadSkill() (skill, error) {
 	rest, ok := strings.CutPrefix(skillMD, "---\n")
 	if !ok {

@@ -2,65 +2,44 @@ package assistant
 
 import (
 	"encoding/json"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/SkYNewZ/sos-vpdive/internal/secure"
 )
 
 func TestMask(t *testing.T) {
-	text, emails := Mask("Écris à Lea.Martin@Example.ORG ou hugo@example.org, puis lea.martin@example.org.\n"+
-		"Tél. 0612345678, 06 12 34 56 78, +33 6 12 34 56 78, 06.12.34.56.78\n"+
-		"IBAN FR76 3000 6000 0112 3456 7890 189 et FR7630006000011234567890189.\n"+
-		"Garde 05/01/2026, 05.01.2026, CPP-0042, 250 €, 0,50 €.", nil)
+	text := Mask("Écris à Lea.Martin@Example.ORG ou hugo@example.org, puis lea.martin@example.org.\n" +
+		"Tél. 0612345678, 06 12 34 56 78, +33 6 12 34 56 78, 06.12.34.56.78\n" +
+		"IBAN FR76 3000 6000 0112 3456 7890 189 et FR7630006000011234567890189.\n" +
+		"Garde 05/01/2026, 05.01.2026, CPP-0042, 250 €, 0,50 €.")
 	assert.Equal(t, "Écris à [email 1] ou [email 2], puis [email 1].\n"+
 		"Tél. [téléphone], [téléphone], [téléphone], [téléphone]\n"+
 		"IBAN [iban] et [iban].\n"+
 		"Garde 05/01/2026, 05.01.2026, CPP-0042, 250 €, 0,50 €.", text)
-	assert.Equal(t, []string{"lea.martin@example.org", "hugo@example.org"}, emails)
-
-	text, emails = Mask("Et hugo@example.org, chloe@example.org.", emails)
-	assert.Equal(t, "Et [email 2], [email 3].", text, "numbers carry over a conversation")
-	assert.Len(t, emails, 3)
 }
 
-// Codex review: a partial capture of o'connor@ would remember connor@, maybe
-// another member's address, and find_member would resolve the wrong person.
+// Codex review: a partial capture of o'connor@ would leave its head readable.
 func TestMaskKeepsWholeAddresses(t *testing.T) {
-	text, emails := Mask("Écris à o'connor@example.org, pas à connor@example.org ni à jean+club@example.org.", nil)
-	assert.Equal(t, "Écris à [email 1], pas à [email 2] ni à [email 3].", text)
-	assert.Equal(t, []string{"o'connor@example.org", "connor@example.org", "jean+club@example.org"}, emails)
-	got, ok := Placeholder("[email 1]", emails)
-	assert.True(t, ok)
-	assert.Equal(t, "o'connor@example.org", got)
+	assert.Equal(t, "Écris à [email 1], pas à [email 2] ni à [email 3].",
+		Mask("Écris à o'connor@example.org, pas à connor@example.org ni à jean+club@example.org."))
 }
 
 // Codex review: an address with letters of any script, in its local part or
-// in its domain, is masked whole (never « lé[email 1] ») and resolves to the
-// address the members import stores, through secure.NormalizeEmail.
+// in its domain, is masked whole (never « lé[email 1] »).
 func TestMaskUnicodeAddresses(t *testing.T) {
 	addrs := []string{"léa@example.org", "lea@école.fr", "LÉA.Ünal@Straße.de", "иван@пример.рф",
 		"le\u0301a@example.org", "chloé2@exemple.fr"}
-	text, emails := Mask("À : «"+strings.Join(addrs, "», «")+"».", nil)
-	assert.Equal(t, "À : «[email 1]», «[email 2]», «[email 3]», «[email 4]», «[email 5]», «[email 6]».", text)
-	for i, addr := range addrs {
-		want, err := secure.NormalizeEmail(addr)
-		require.NoError(t, err)
-		got, ok := Placeholder("[email "+strconv.Itoa(i+1)+"]", emails)
-		assert.True(t, ok, addr)
-		assert.Equal(t, want, got, "the address as the members list stores it")
-	}
+	assert.Equal(t, "À : «[email 1]», «[email 2]», «[email 3]», «[email 4]», «[email 5]», «[email 6]».",
+		Mask("À : «"+strings.Join(addrs, "», «")+"»."))
 }
 
 func TestMaskSeparatorsAndCase(t *testing.T) {
-	text, _ := Mask("+33-6-12-34-56-78, +33.6.12.34.56.78, 0033 6 12 34 56 78, +33 (0)6 12 34 56 78, fr7630006000011234567890189, Fr76 3000 6000 0112 3456 7890 189", nil)
+	text := Mask("+33-6-12-34-56-78, +33.6.12.34.56.78, 0033 6 12 34 56 78, +33 (0)6 12 34 56 78, fr7630006000011234567890189, Fr76 3000 6000 0112 3456 7890 189")
 	assert.Equal(t, "[téléphone], [téléphone], [téléphone], [téléphone], [iban], [iban]", text)
 
-	text, _ = Mask("GB29 NWBK 6016 1331 9268 19, NL91ABNA0417164300, DE89 3704 0044 0532 0130 00", nil)
+	text = Mask("GB29 NWBK 6016 1331 9268 19, NL91ABNA0417164300, DE89 3704 0044 0532 0130 00")
 	assert.Equal(t, "[iban], [iban], [iban]", text, "letters in the account number, 12 digits in all")
 }
 
@@ -86,21 +65,20 @@ func TestMaskUnicodeSpacesAndForeignNumbers(t *testing.T) {
 		if strings.Contains(name, "iban") {
 			want = "[iban]"
 		}
-		text, _ := Mask("Appelle "+in+".", nil)
+		text := Mask("Appelle " + in + ".")
 		assert.Equal(t, "Appelle "+want+".", text, name)
 	}
 }
 
 func TestMaskLeavesDatesAmountsAndRequestNumbers(t *testing.T) {
 	in := "Sortie 05/01/2026, 05.01.2026, 15/08/2026 à 8h30, 0,50 €, 120 €, 1\u00a0250,00 €, CPP-0042, version 3.12.1."
-	text, emails := Mask(in, nil)
+	text := Mask(in)
 	assert.Equal(t, in, text)
-	assert.Empty(t, emails)
 
 	// Dive levels look like an IBAN's head: PA40 and the next words are no IBAN.
 	for _, in := range []string{"Sortie PA40 Porquerolles samedi", "Formation PE40 avec Marc dans la fosse",
 		"PA40 Port Cros 2026", "pe60 niveau trois au port", "PA40 Cros"} {
-		text, _ := Mask(in, nil)
+		text := Mask(in)
 		assert.Equal(t, in, text)
 	}
 }
@@ -110,7 +88,7 @@ func TestMaskLeavesDatesAmountsAndRequestNumbers(t *testing.T) {
 func TestMaskIBANAfterADiveLevel(t *testing.T) {
 	const iban = "FR76 3000 6000 0112 3456 7890 189"
 	for _, head := range []string{"Sortie PA40 Port Cros avec Marc dans ", "PA40 Porquerolles avec Marc "} {
-		text, _ := Mask(head+iban, nil)
+		text := Mask(head + iban)
 		assert.Equal(t, head+"[iban]", text)
 	}
 }
@@ -127,7 +105,7 @@ func TestMaskIBANTailAfterADiveLevel(t *testing.T) {
 		{strings.ReplaceAll("PA40 Porquerolles avec "+iban, " ", "\u00a0"), "PA40\u00a0Porquerolles\u00a0avec\u00a0[iban]"},
 		{"PA40 PE40 Porquerolles " + iban, "PA40 PE40 Porquerolles [iban]"},
 	} {
-		text, _ := Mask(c.in, nil)
+		text := Mask(c.in)
 		assert.Equal(t, c.want, text, c.in)
 		assert.NotContains(t, text, "7890", c.in)
 	}
@@ -144,19 +122,19 @@ func TestMaskIBANGroupedWithDashesOrDots(t *testing.T) {
 		"GB29-NWBK-6016-1331-9268-19",
 		"NO93.8601.1117.947",
 	} {
-		text, _ := Mask("IBAN : "+in+".", nil)
+		text := Mask("IBAN : " + in + ".")
 		assert.Equal(t, "IBAN : [iban].", text, in)
 	}
 	for _, c := range []struct{ in, want string }{
 		{"PA40 Porquerolles avec FR76-3000-6000-0112-3456-7890-189", "PA40 Porquerolles avec [iban]"},
 		{"PA40-Port-Cros avec FR76.3000.6000.0112.3456.7890.189.", "PA40-Port-Cros avec [iban]."},
 	} {
-		text, _ := Mask(c.in, nil)
+		text := Mask(c.in)
 		assert.Equal(t, c.want, text, c.in)
 	}
 	for _, in := range []string{"PA40-Port-Cros samedi", "Sortie PE40.Porquerolles.2026", "pe60-niveau-trois au port",
 		"AB12.3456.7890.12"} { // 14 characters, separators apart: shorter than any IBAN
-		text, _ := Mask(in, nil)
+		text := Mask(in)
 		assert.Equal(t, in, text)
 	}
 }
@@ -164,7 +142,7 @@ func TestMaskIBANGroupedWithDashesOrDots(t *testing.T) {
 // Codex review: Norway's IBANs have 15 characters, the fewest of any.
 func TestMaskShortestIBAN(t *testing.T) {
 	for _, in := range []string{"NO9386011117947", "NO93 8601 1117 947", "no93 8601 1117 947", "NO93\u00a08601\u00a01117\u00a0947"} {
-		text, _ := Mask("IBAN "+in+".", nil)
+		text := Mask("IBAN " + in + ".")
 		assert.Equal(t, "IBAN [iban].", text, in)
 	}
 }
@@ -183,14 +161,14 @@ func TestMaskRIB(t *testing.T) {
 		"FR76-30006-00001-12345678901-89",
 		"30006000011234567890189",
 	} {
-		text, _ := Mask("RIB : "+in+".", nil)
+		text := Mask("RIB : " + in + ".")
 		assert.Equal(t, "RIB : [iban].", text, in)
 	}
-	text, _ := Mask("PA40 Porquerolles avec FR76 30006 00001 12345678901 89", nil)
+	text := Mask("PA40 Porquerolles avec FR76 30006 00001 12345678901 89")
 	assert.Equal(t, "PA40 Porquerolles avec [iban]", text, "after a dive level")
 
 	const kept = "83000 Toulon, 83000 12345, 25 €, 30006 00001 89."
-	text, _ = Mask(kept, nil)
+	text = Mask(kept)
 	assert.Equal(t, kept, text, "postcodes and short numbers are no RIB")
 }
 
@@ -210,7 +188,7 @@ func TestMaskRunsOfBlanks(t *testing.T) {
 		{"30006\t00001\t12345678901\t89", "[iban]"},
 		{"FR76\t\t30006\t\t00001\t\t12345678901\t\t89", "[iban]"},
 	} {
-		text, _ := Mask("Copie : "+c.in+".", nil)
+		text := Mask("Copie : " + c.in + ".")
 		assert.Equal(t, "Copie : "+c.want+".", text, c.in)
 	}
 	for _, in := range []string{
@@ -222,19 +200,8 @@ func TestMaskRunsOfBlanks(t *testing.T) {
 		"0,50 €\t\t120 €\t1\u00a0250,00 €",
 		"2026\t2025\t2024\t2023",
 	} {
-		text, _ := Mask(in, nil)
+		text := Mask(in)
 		assert.Equal(t, in, text)
-	}
-}
-
-func TestPlaceholder(t *testing.T) {
-	emails := []string{"lea.martin@example.org"}
-	got, ok := Placeholder(" [email 1] ", emails)
-	assert.True(t, ok)
-	assert.Equal(t, "lea.martin@example.org", got)
-	for _, q := range []string{"[email 2]", "[email 0]", "Léa [email 1]", "email 1"} {
-		_, ok := Placeholder(q, emails)
-		assert.False(t, ok, q)
 	}
 }
 
@@ -244,17 +211,16 @@ func TestMaskJSON(t *testing.T) {
 	doc := `{"0612345678":"cle","n":12,"prix":1.50e2,"ok":true,"rien":null,` +
 		`"liste":["a\n06 12 34 56 78","b\nFR7630006000011234567890189"],` +
 		`"note":"\u003cjean@example.org\u003e et \"Hugo\" \\ 0612345678","ré":{"x":"hugo@example.org"}}`
-	out, emails, err := MaskJSON([]byte(doc), []string{"hugo@example.org"})
+	out, err := MaskJSON([]byte(doc))
 	require.NoError(t, err)
 	//nolint:testifylint // the exact text is the point: key order, number text and escapes, which JSONEq ignores
 	assert.Equal(t, `{"0612345678":"cle","n":12,"prix":1.50e2,"ok":true,"rien":null,`+
 		`"liste":["a\n[téléphone]","b\n[iban]"],`+
-		`"note":"\u003c[email 2]\u003e et \"Hugo\" \\ [téléphone]","ré":{"x":"[email 1]"}}`, string(out),
+		`"note":"\u003c[email 1]\u003e et \"Hugo\" \\ [téléphone]","ré":{"x":"[email 2]"}}`, string(out),
 		"keys, numbers and order as written, strings masked and encoded again")
-	assert.Equal(t, []string{"hugo@example.org", "jean@example.org"}, emails, "the address, not an escape glued to it")
 	assert.True(t, json.Valid(out))
 
-	spaced, _, err := MaskJSON([]byte("{ \"0612345678\" : \"0612345678\" }"), nil)
+	spaced, err := MaskJSON([]byte("{ \"0612345678\" : \"0612345678\" }"))
 	require.NoError(t, err)
 	//nolint:testifylint // the exact text is the point: the spaces around the colon, which JSONEq ignores
 	assert.Equal(t, "{ \"0612345678\" : \"[téléphone]\" }", string(spaced), "a key is told by its colon, spaces apart")
@@ -267,7 +233,7 @@ func TestMaskJSONKeepsSystemIDs(t *testing.T) {
 	const id = "AB12-3456-7890-1234-5678"
 	doc := `{"id":"` + id + `","ref":"m1","nom":"` + id + `","sorties":[{"id" : "` + id + `","titre":"` + id + `"},"` + id + `"],` +
 		`"ids":"` + id + `","id2":{"id":12,"x":"` + id + `"}}`
-	out, _, err := MaskJSON([]byte(doc), nil)
+	out, err := MaskJSONNumbers([]byte(doc))
 	require.NoError(t, err)
 	//nolint:testifylint // the exact text is the point: which values are kept as written
 	assert.Equal(t, `{"id":"`+id+`","ref":"m1","nom":"[iban]","sorties":[{"id" : "`+id+`","titre":"[iban]"},"[iban]"],`+
@@ -276,10 +242,9 @@ func TestMaskJSONKeepsSystemIDs(t *testing.T) {
 
 func TestMaskJSONRefusesMalformedDocuments(t *testing.T) {
 	for _, doc := range []string{`{"a":"b`, `{"a":"b\`, `{"a":"\x"}`} {
-		out, emails, err := MaskJSON([]byte(doc), []string{"a@example.org"})
+		out, err := MaskJSON([]byte(doc))
 		require.ErrorIs(t, err, errMaskJSON, doc)
 		assert.Nil(t, out)
-		assert.Nil(t, emails)
 		assert.NotContains(t, err.Error(), "\\x", "nothing of the document in the error")
 	}
 }
@@ -317,4 +282,11 @@ func TestMaskJSONNumbers(t *testing.T) {
 
 	_, err = MaskJSONNumbers([]byte(`{"note":"sans fin`))
 	assert.Error(t, err)
+}
+
+// A member's ref is their address: a trace hides it, a tool result keeps it.
+func TestMaskJSONHidesRefs(t *testing.T) {
+	got, err := MaskJSON([]byte(`{"ref":"lea@example.org","id":"AB12-3456-7890-1234-5678"}`))
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"ref":"[email 1]","id":"AB12-3456-7890-1234-5678"}`, string(got))
 }

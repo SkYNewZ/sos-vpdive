@@ -12,9 +12,10 @@ import (
 	"github.com/SkYNewZ/sos-vpdive/internal/config"
 	"github.com/SkYNewZ/sos-vpdive/internal/tickets"
 
-	"github.com/SkYNewZ/sos-vpdive/internal/suggest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/SkYNewZ/sos-vpdive/internal/suggest"
 )
 
 func TestCombinedDecisionKeepsPartialResultAndBillsOnce(t *testing.T) {
@@ -121,8 +122,8 @@ func TestCategorySuggestionIsCommitteeOnly(t *testing.T) {
 	assert.NotContains(t, page, "data-category-suggestion")
 	assert.NotContains(t, page, "dismiss_category_suggestion")
 	tb := &toolbox{s: e.srv, c: &assistant.Conversation{}}
-	ref := tb.c.AddPerson(assistant.Person{Name: "Léa Martin", Email: "lea.martin@example.org"})
-	got, _ := tb.call(t, "member_requests", `{"ref":"`+ref+`"}`)
+	e.importMembers(t, "members_valid.xlsx")
+	got, _ := tb.call(t, "comite_member_requests", `{"adherent":"lea.martin@example.org"}`)
 	payload := mustJSON(t, got)
 	assert.NotContains(t, payload, "suggested_category")
 	assert.NotContains(t, payload, "SuggestedCategory")

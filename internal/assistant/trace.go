@@ -60,7 +60,7 @@ func MaskedJSON(v any) string {
 	if err != nil {
 		return "unmaskable"
 	}
-	masked, _, err := MaskJSON(data, nil)
+	masked, err := MaskJSON(data)
 	if err != nil {
 		return "unmaskable"
 	}

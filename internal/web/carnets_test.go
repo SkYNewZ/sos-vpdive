@@ -222,8 +222,8 @@ func TestCarnetsStateShowsWhenNotLive(t *testing.T) {
 	assert.NotContains(t, summary("Carte 5 en cours"), "Reste à payer", "a live card shows no state")
 	assert.NotContains(t, summary("Carte 5 en cours"), "badge")
 
-	tb.call(t, "find_member", `{"query":"Hugo Bernard"}`)
-	got, _ := tb.call(t, "member_payments", `{"ref":"m1"}`)
+	tb.call(t, "comite_find_member", `{"query":"Hugo Bernard"}`)
+	got, _ := tb.call(t, "comite_member_payments", `{"adherent":"hugo.bernard@example.org"}`)
 	var cards []carteJSON
 	require.NoError(t, json.Unmarshal([]byte(mustJSON(t, got["cartes"])), &cards))
 	require.Len(t, cards, 2)
