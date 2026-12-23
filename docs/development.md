@@ -186,8 +186,9 @@ usage accounting. Never send the transcript to generate a title.
 Mask phone and bank patterns in input and tool results with
 `assistant.MaskNumbers`/`MaskJSONNumbers`; masking encoded JSON misses escaped
 boundaries. Email addresses reach the model since December 2026 (owner decision):
-they are the handle a person is named by. Traces, titles and suggestions go
-through `assistant.Mask`/`MaskJSON`, which hide addresses too, a `ref` included.
+they are the handle a person is named by. Titles and every trace, those of
+suggestions included, go through `assistant.Mask`/`MaskJSON`, which hide
+addresses too, a `ref` included.
 Render answers only through `assistant.Render`, neutralizing links and images.
 Never send screenshots, nor a summary or advice the app's own models wrote.
 Usage journals contain metadata, never conversation or request text; show
