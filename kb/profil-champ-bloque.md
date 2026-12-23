@@ -15,6 +15,6 @@ Envoie ta demande en indiquant quel champ est bloqué et la valeur à y mettre. 
 ## Procédure résolveur
 
 1. Liste des membres : ouvrir le profil du demandeur.
-2. Renseigner le champ bloqué avec la valeur donnée par l'adhérent. [À COMPLÉTER : manipulation exacte de déblocage]
+2. Menu « … » au bout de sa ligne, « Voir et modifier la fiche ». Ouvrir la rubrique du champ (informations générales, adresse postale, niveau de plongée, CACI, honorabilité et naissance), saisir la valeur donnée par l'adhérent et enregistrer.
 3. Lui demander de vérifier qu'il peut de nouveau modifier son profil.
 4. Si le blocage revient ou touche plusieurs adhérents, reclasser la demande en « Bug VPDive ».

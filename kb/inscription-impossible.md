@@ -22,5 +22,5 @@ Si tout est à jour et que ça bloque encore, envoie ta demande avec la sortie v
 2. Dans VPDive, liste des membres : vérifier la date du certificat médical et les niveaux renseignés.
 3. Si un élément manque, le dire à l'adhérent en nommant précisément ce qui manque.
 4. Si le dossier est complet, vérifier la sortie : niveau minimum demandé, places restantes.
-5. Si l'adhérent doit être inscrit à la main : [À COMPLÉTER : manipulation d'inscription par le comité]. Lui rappeler que l'inscription ne compte qu'une fois réglée.
+5. Pour l'inscrire à sa place : ouvrir la sortie, « Actions », « Ajouter un inscrit », chercher le membre, puis suivre les quatre écrans (rôle, tarif, prestation, confirmation). Lui rappeler que l'inscription ne compte qu'une fois réglée.
 6. Si tout est correct et que VPDive refuse quand même, reclasser la demande en « Bug VPDive ».

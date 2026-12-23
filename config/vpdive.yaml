@@ -25,3 +25,6 @@ links:
   - key: tarifs
     label: Tarifs
     path: /w/tarifs
+  - key: calendrier
+    label: Calendrier des sorties
+    path: /app/activities
