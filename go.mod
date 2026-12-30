@@ -10,7 +10,7 @@ require (
 	github.com/getsentry/sentry-go/slog v0.50.0
 	github.com/google/jsonschema-go v0.4.3
 	github.com/minio/minio-go/v7 v7.4.1
-	github.com/modelcontextprotocol/go-sdk v1.9.0
+	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/openai/openai-go/v3 v3.108.0
 	github.com/stretchr/testify v1.12.1
 	github.com/yuin/goldmark v1.8.7
