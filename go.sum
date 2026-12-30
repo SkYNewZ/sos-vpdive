@@ -24,8 +24,8 @@ github.com/getsentry/sentry-go v0.50.1 h1:PuPfiBttq/clfGESY13odCzIcXRMOcy3+VIdpx
 github.com/getsentry/sentry-go v0.50.1/go.mod h1:2v8sse8z+We+lVdchGIL0TG/4q/nwsud0EWpvikO5LA=
 github.com/getsentry/sentry-go/otel v0.50.1 h1:rhTCmBPKRnpDhSEgOChavwG4lSKsxP4UiHln7+NiGWY=
 github.com/getsentry/sentry-go/otel v0.50.1/go.mod h1:sQMmpl49wzKlvVSQi21NOmf6qBoBeYpjPUSlFbulWSc=
-github.com/getsentry/sentry-go/slog v0.50.0 h1:JN80h/MOl4cIFr40kyCJVa7cYsaxDz1PfQwJGdpetU8=
-github.com/getsentry/sentry-go/slog v0.50.0/go.mod h1:9XNrpg6Y4Pk+rhYlyNDdJXU/O4bimFL9ydtSFInzIyw=
+github.com/getsentry/sentry-go/slog v0.50.1 h1:vXsBEFXs2WOFaJq1UuK9PU509S4oqiO2/+Yfk2zm+OM=
+github.com/getsentry/sentry-go/slog v0.50.1/go.mod h1:YPWk9/dISaIFZlgcBp4f0XmznCY7uWfjRTR23GsL4Xs=
 github.com/go-errors/errors v1.4.2 h1:J6MZopCL4uSllY1OfXM374weqZFFItUbrImctkmUxIA=
 github.com/go-errors/errors v1.4.2/go.mod h1:sIVyrIiJhuEF+Pj9Ebtd6P/rEYROXFi3BopGUQ5a5Og=
 github.com/go-logr/logr v1.2.2/go.mod h1:jdQByPbusPIv2/zmleS9BjJVeZ6kBagPoEUsqbVz/1A=
